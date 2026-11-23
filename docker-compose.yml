@@ -1,0 +1,16 @@
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: tournament-backend
+    ports:
+      - "6000:6000"
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    environment:
+      - NODE_ENV=development
+      - PORT=6000
+    restart: unless-stopped
