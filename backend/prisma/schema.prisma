@@ -1,0 +1,91 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  BDS
+  PLAYER
+  CAPTAIN
+  SUPER_USER
+}
+
+enum AccountStatus {
+  ACTIVE
+  PENDING
+  SUSPENDED
+}
+
+model Campus {
+  id        String   @id @default(uuid())
+  name      String   @unique // e.g., "Benguerir", "Khouribga", "Rabat", "Tetouan"
+  createdAt DateTime @default(now())
+
+  users      User[]
+  bdsInvites BdsAllowlist[]
+}
+
+// Replaces or backs your JSON file of authorized BDS emails per campus
+model BdsAllowlist {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  campusId  String
+  campus    Campus   @relation(fields: [campusId], references: [id], onDelete: Cascade)
+  isUsed    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model User {
+  id           String        @id @default(uuid())
+  email        String        @unique
+  firstName    String
+  lastName     String
+  role         Role          @default(PLAYER)
+  status       AccountStatus @default(ACTIVE)
+
+  // Local Auth fields (used by SUPER_USER & BDS; null for 42 OAuth users)
+  passwordHash String?
+  phoneNumber  String?
+
+  // 42 OAuth fields (used by PLAYER & CAPTAIN; null for SUPER_USER & BDS)
+  intraId      Int?          @unique
+  intraLogin   String?       @unique
+  avatarUrl    String?
+
+  // Campus scoping (nullable only for global SUPER_USER)
+  campusId     String?
+  campus       Campus?       @relation(fields: [campusId], references: [id])
+
+  tokens       AuthToken[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([campusId])
+  @@index([role])
+}
+
+// Handles BDS "Set Password" email links & optional Refresh/Reset tokens
+model AuthToken {
+  id        String    @id @default(uuid())
+  tokenHash String    @unique
+  type      TokenType
+  expiresAt DateTime
+  usedAt    DateTime?
+
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+enum TokenType {
+  SET_PASSWORD
+  PASSWORD_RESET
+  REFRESH_TOKEN
+}
