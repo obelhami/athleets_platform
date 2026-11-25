@@ -22,15 +22,18 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: tournament-backend
+    env_file:
+      - .env
     ports:
-      - "6000:6000"
+      - "5000:5000"
     volumes:
       - ./backend:/app
       - /app/node_modules
     environment:
       NODE_ENV: development
-      PORT: 6000
+      PORT: 5000
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-athleets}?schema=public
+    command: sh -c "npx prisma generate && npx prisma migrate deploy && npx prisma db seed && npm run dev"
     depends_on:
       db:
         condition: service_healthy

@@ -1,14 +1,28 @@
-import express from 'express'
+import 'dotenv/config';
+import cors from 'cors';
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import authRoutes from './routes/auth.routes.js';
 
 const app = express();
-const port = 6000;
+const port = process.env.PORT || 6000;
+
+app.use(
+  cors({
+    origin: process.env.FRONTEND_URL || 'http://localhost:5173',
+    credentials: true,
+  })
+);
 
 app.use(express.json());
+app.use(cookieParser());
 
 app.get('/', (req, res) => {
     res.send('hello world');
 })
 
+app.use('/api/auth', authRoutes);
+
 app.listen(port, () => {
-    console.log(`app listening on port ${port}`);
-})
+  console.log(`app listening on port ${port}`);
+});

@@ -11,4 +11,6 @@ COPY . .
 
 EXPOSE 6000
 
+ENTRYPOINT ["./docker-entrypoint.sh"]
+
 CMD ["npm", "run", "dev"]
