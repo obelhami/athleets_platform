@@ -8,7 +8,6 @@ datasource db {
 }
 
 enum Role {
-  BDS
   PLAYER
   CAPTAIN
   SUPER_USER
@@ -20,25 +19,43 @@ enum AccountStatus {
   SUSPENDED
 }
 
-model Campus {
-  id        String   @id @default(uuid())
-  name      String   @unique // e.g., "Benguerir", "Khouribga", "Rabat", "Tetouan"
-  createdAt DateTime @default(now())
-
-  users      User[]
-  bdsInvites BdsAllowlist[]
+enum TokenType {
+  SET_PASSWORD
+  PASSWORD_RESET
+  REFRESH_TOKEN
 }
 
-// Replaces or backs your JSON file of authorized BDS emails per campus
-model BdsAllowlist {
-  id        String   @id @default(uuid())
-  email     String   @unique
-  campusId  String
-  campus    Campus   @relation(fields: [campusId], references: [id], onDelete: Cascade)
-  isUsed    Boolean  @default(false)
-  createdAt DateTime @default(now())
+// 1. Pending BDS registration requests awaiting Super User approval
+model BDSTemp {
+  id          String   @id @default(uuid())
+  email       String   @unique
+  campus      String
+  firstName   String
+  lastName    String
+  phoneNumber String
+
+  createdAt   DateTime @default(now())
 }
 
+// 2. Approved BDS accounts (created when Super User approves BDSTemp)
+model BDS {
+  id           String        @id @default(uuid())
+  email        String        @unique
+  campus       String
+  firstName    String
+  lastName     String
+  phoneNumber  String
+  passwordHash String?
+  status       AccountStatus @default(PENDING) // PENDING until password is set, then ACTIVE
+
+  tokens       AuthToken[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([campus])
+}
+
+// 3. Students (42 OAuth) & seeded SUPER_USER
 model User {
   id           String        @id @default(uuid())
   email        String        @unique
@@ -46,29 +63,25 @@ model User {
   lastName     String
   role         Role          @default(PLAYER)
   status       AccountStatus @default(ACTIVE)
+  passwordHash String?       // Used by seeded SUPER_USER
 
-  // Local Auth fields (used by SUPER_USER & BDS; null for 42 OAuth users)
-  passwordHash String?
-  phoneNumber  String?
-
-  // 42 OAuth fields (used by PLAYER & CAPTAIN; null for SUPER_USER & BDS)
+  // 42 OAuth fields (used by PLAYER & CAPTAIN; null for SUPER_USER)
   intraId      Int?          @unique
   intraLogin   String?       @unique
   avatarUrl    String?
 
-  // Campus scoping (nullable only for global SUPER_USER)
-  campusId     String?
-  campus       Campus?       @relation(fields: [campusId], references: [id])
+  // Campus scoping (nullable for global SUPER_USER)
+  campus       String?
 
   tokens       AuthToken[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
-  @@index([campusId])
+  @@index([campus])
   @@index([role])
 }
 
-// Handles BDS "Set Password" email links & optional Refresh/Reset tokens
+// Handles BDS "Set Password" links & Refresh/Reset tokens for both User and BDS
 model AuthToken {
   id        String    @id @default(uuid())
   tokenHash String    @unique
@@ -76,16 +89,14 @@ model AuthToken {
   expiresAt DateTime
   usedAt    DateTime?
 
-  userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  bdsId     String?
+  bds       BDS?      @relation(fields: [bdsId], references: [id], onDelete: Cascade)
 
   createdAt DateTime  @default(now())
 
   @@index([userId])
-}
-
-enum TokenType {
-  SET_PASSWORD
-  PASSWORD_RESET
-  REFRESH_TOKEN
+  @@index([bdsId])
 }

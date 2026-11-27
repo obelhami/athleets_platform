@@ -10,10 +10,36 @@ export async function authenticate(req, res, next) {
 				: req.cookies?.access_token;
 
 		if (!token) {
-		return res.status(401).json({ message: 'Authentication required' });
+			return res.status(401).json({ message: 'Authentication required' });
 		}
 
 		const payload = verifyAccessToken(token);
+
+		if (payload.role === 'BDS') {
+			const bds = await prisma.bDS.findUnique({
+				where: { id: payload.sub },
+				select: {
+					id: true,
+					email: true,
+					firstName: true,
+					lastName: true,
+					phoneNumber: true,
+					campus: true,
+					status: true,
+				},
+			});
+
+			if (!bds || bds.status !== 'ACTIVE') {
+				return res.status(403).json({ message: 'Account inactive or not found' });
+			}
+
+			console.log('Authenticated BDS user:', bds);
+			req.user = {
+				...bds,
+				role: 'BDS',
+			};
+			return next();
+		}
 
 		const user = await prisma.user.findUnique({
 			where: { id: payload.sub },
@@ -27,8 +53,7 @@ export async function authenticate(req, res, next) {
 				intraId: true,
 				intraLogin: true,
 				avatarUrl: true,
-				campusId: true,
-				campus: { select: { id: true, name: true } },
+				campus: true,
 			},
 		});
 

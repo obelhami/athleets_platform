@@ -13,7 +13,7 @@ export function redirectTo42(req, res) {
 		httpOnly: true,
 		sameSite: 'lax',
 		secure: process.env.NODE_ENV === 'production',
-		maxAge: 10 * 60 * 1000, // 10 minutes
+		maxAge: 10 * 60 * 1000,
 	});
 
 	const params = new URLSearchParams({
@@ -57,6 +57,7 @@ export async function handle42Callback(req, res) {
 		}
 
 		const { access_token: ftAccessToken } = await tokenRes.json();
+		console.log('Received 42 access token:', ftAccessToken);
 
 		// 2. Fetch student profile from 42 API
 		const meRes = await fetch(FT_ME_URL, {
@@ -68,27 +69,20 @@ export async function handle42Callback(req, res) {
 		}
 
 		const profile = await meRes.json();
+		console.log('Received 42 profile:', profile);
 
-		// 3. Resolve the student's primary 42 campus against your Campus table
+		// 3. Extract primary 42 campus and normalize to UPPERCASE
 		const primaryCampusUser =
-		profile.campus_users?.find((cu) => cu.is_primary) || profile.campus_users?.[0];
+			profile.campus_users?.find((cu) => cu.is_primary) || profile.campus_users?.[0];
 		const ftCampus = profile.campus?.find((c) => c.id === primaryCampusUser?.campus_id);
 
-		if (!ftCampus) {
+		if (!ftCampus?.name) {
 			return res.status(403).json({ message: 'No 42 campus associated with this account' });
 		}
 
-		const dbCampus = await prisma.campus.findFirst({
-			where: { name: { equals: ftCampus.name, mode: 'insensitive' } },
-		});
+		const campus = ftCampus.name.trim();
 
-		if (!dbCampus) {
-			return res.status(403).json({
-				message: `Campus "${ftCampus.name}" is not supported on this platform`,
-			});
-		}
-
-		// 4. Upsert User (never overwrite role if already promoted to CAPTAIN)
+		// 4. Upsert User (never overwrite role so BDS-assigned CAPTAIN status persists)
 		const avatarUrl = profile.image?.versions?.medium || profile.image?.link || null;
 
 		const user = await prisma.user.upsert({
@@ -99,7 +93,7 @@ export async function handle42Callback(req, res) {
 				lastName: profile.last_name,
 				intraLogin: profile.login,
 				avatarUrl,
-				campusId: dbCampus.id,
+				campus,
 			},
 			create: {
 				email: profile.email,
@@ -110,10 +104,7 @@ export async function handle42Callback(req, res) {
 				intraId: profile.id,
 				intraLogin: profile.login,
 				avatarUrl,
-				campusId: dbCampus.id,
-			},
-			include: {
-				campus: { select: { id: true, name: true } },
+				campus,
 			},
 		});
 
@@ -126,7 +117,7 @@ export async function handle42Callback(req, res) {
 			secure: process.env.NODE_ENV === 'production',
 			maxAge: 15 * 60 * 1000,
 		});
-		console.log('here ===> ', user);
+
 		return res.status(200).json({
 			message: 'Authenticated via 42 Intra',
 			accessToken,
