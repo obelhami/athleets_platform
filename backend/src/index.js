@@ -5,7 +5,7 @@ import cookieParser from 'cookie-parser';
 import authRoutes from './routes/auth.routes.js';
 
 const app = express();
-const port = process.env.PORT || 6000;
+const port = process.env.PORT || 5001;
 
 app.use(
   cors({

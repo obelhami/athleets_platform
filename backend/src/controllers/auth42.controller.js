@@ -126,7 +126,7 @@ export async function handle42Callback(req, res) {
 			secure: process.env.NODE_ENV === 'production',
 			maxAge: 15 * 60 * 1000,
 		});
-
+		console.log('here ===> ', user);
 		return res.status(200).json({
 			message: 'Authenticated via 42 Intra',
 			accessToken,
