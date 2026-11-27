@@ -9,6 +9,8 @@ RUN npm install
 
 COPY . .
 
-EXPOSE 6000
+EXPOSE 5001
+
+ENTRYPOINT ["./docker-entrypoint.sh"]
 
 CMD ["npm", "run", "dev"]

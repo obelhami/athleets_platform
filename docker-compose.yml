@@ -22,14 +22,16 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: tournament-backend
+    env_file:
+      - .env
     ports:
-      - "6000:6000"
+      - "5001:5001"
     volumes:
       - ./backend:/app
       - /app/node_modules
     environment:
       NODE_ENV: development
-      PORT: 6000
+      PORT: 5001
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-athleets}?schema=public
     depends_on:
       db:
