@@ -3,6 +3,8 @@ import cors from 'cors';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import authRoutes from './routes/auth.routes.js';
+import adminRoutes from './routes/adminRoutes.js';
+
 
 const app = express();
 const port = process.env.PORT || 5001;
@@ -22,6 +24,7 @@ app.get('/', (req, res) => {
 })
 
 app.use('/api/auth', authRoutes);
+app.use('/api/admin', adminRoutes);
 
 app.listen(port, () => {
   console.log(`app listening on port ${port}`);
