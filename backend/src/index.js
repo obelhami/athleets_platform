@@ -3,7 +3,7 @@ import cors from 'cors';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import authRoutes from './routes/auth.routes.js';
-import adminRoutes from './routes/adminRoutes.js';
+import adminRoutes from './routes/admin.routes.js';
 
 
 const app = express();
