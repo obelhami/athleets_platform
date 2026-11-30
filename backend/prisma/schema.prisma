@@ -26,79 +26,38 @@ enum TokenType {
   PASSWORD_RESET
 }
 
-// 1. Pending BDS registration requests awaiting Super User approval
 model BDSTemp {
-  id          String   @id @default(uuid())
-  email       String   @unique
+  id          String           @id @default(uuid())
+  email       String           @unique
   campus      String
   firstName   String
   lastName    String
   phoneNumber String
 
-  createdAt   DateTime @default(now())
+  createdAt   DateTime         @default(now())
 }
 
-// 2. Approved BDS accounts (created when Super User approves BDSTemp)
-model BDS {
-  id           String        @id @default(uuid())
-  email        String        @unique
-  campus       String
-  firstName    String
-  lastName     String
-  phoneNumber  String
-  passwordHash String?
-  status       AccountStatus @default(PENDING) // PENDING until password is set, then ACTIVE
-  role         Role          @default(BDS)
-  tokens       AuthToken[]
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-
-  @@index([role])
-  @@index([campus])
-}
-
-// 3. Students (42 OAuth) & seeded SUPER_USER
 model User {
-  id           String        @id @default(uuid())
-  email        String        @unique
+  id           String            @id @default(uuid())
+  email        String            @unique
   firstName    String
   lastName     String
-  role         Role          @default(PLAYER)
-  status       AccountStatus @default(ACTIVE)
-  passwordHash String?       // Used by seeded SUPER_USER
+  campus       String?
+  role         Role              @default(PLAYER)
+  status       AccountStatus     @default(ACTIVE)
 
-  // 42 OAuth fields (used by PLAYER & CAPTAIN; null for SUPER_USER)
-  intraId      Int?          @unique
-  intraLogin   String?       @unique
+  // SUPER USER & BDS things;
+  phoneNumber  String?
+  passwordHash String?
+
+  // 42 OAuth fields
+  intraId      Int?              @unique
+  intraLogin   String?           @unique
   avatarUrl    String?
 
-  // Campus scoping (nullable for global SUPER_USER)
-  campus       String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
 
-  tokens       AuthToken[]
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-
-  @@index([campus])
   @@index([role])
-}
-
-// Handles BDS "Set Password" links & Refresh/Reset tokens for both User and BDS
-model AuthToken {
-  id        String    @id @default(uuid())
-  tokenHash String    @unique
-  type      TokenType
-  expiresAt DateTime
-  usedAt    DateTime?
-
-  userId    String?
-  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  bdsId     String?
-  bds       BDS?      @relation(fields: [bdsId], references: [id], onDelete: Cascade)
-
-  createdAt DateTime  @default(now())
-
-  @@index([userId])
-  @@index([bdsId])
+  @@index([campus])
 }

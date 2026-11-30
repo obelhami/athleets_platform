@@ -3,7 +3,7 @@ import express from 'express';
 import {
   acceptBDSRequest,
   deleteBDSRequest,
-} from '../controllers/admin.Controller.js';
+} from '../controllers/admin.controller.js';
 
 const router = express.Router();
 

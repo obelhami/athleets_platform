@@ -12,28 +12,52 @@ async function main() {
 	console.log('Starting database seed...');
 
 	// 1. Seed SUPER_USER
-	const superEmail = process.env.SUPER_USER_EMAIL || 'admin@athleets.ma';
-	const superPassword = process.env.SUPER_USER_PASSWORD || 'ChangeMe123!';
-	const passwordHash = await bcrypt.hash(superPassword, 12);
+	const achrafSuperMail = process.env.FIRST_SUPER_USER_EMAIL;
+	const achrafSuperPassword = process.env.FIRST_SUPER_USER_PASSWORD;
+	const achrafPasswordHash = await bcrypt.hash(achrafSuperPassword, 12);
 
-	const superUser = await prisma.bDS.upsert({
-		where: { email: superEmail },
+	const firstSuperUser = await prisma.user.upsert({
+		where: { email: achrafSuperMail },
 		update: {
-			role: 'SUPER_USER',
 			status: 'ACTIVE',
+			role: 'SUPER_USER',
+			passwordHash: achrafPasswordHash,
 		},
 		create: {
-			email: superEmail,
-			firstName: process.env.SUPER_USER_FIRST_NAME || 'Super',
-			lastName: process.env.SUPER_USER_LAST_NAME || 'Admin',
-			phoneNumber: "0708583255",
-			role: 'SUPER_USER',
 			status: 'ACTIVE',
-			passwordHash,
+			role: 'SUPER_USER',
 			campus: "Benguerir",
+			email: achrafSuperMail,
+			passwordHash: achrafPasswordHash,
+			lastName: process.env.FIRST_SUPER_USER_LAST_NAME,
+			firstName: process.env.FIRST_SUPER_USER_FIRST_NAME,
+			phoneNumber: process.env.FIRST_SUPER_USER_PHONE_NUMBER,
 		},
 	});
-	console.log(`Seeded SUPER_USER: ${superUser.email}`);
+	console.log(`Seeded SUPER_USER: ${firstSuperUser.email}`);
+
+	const omarSuperMail = process.env.SECOND_SUPER_USER_EMAIL;
+	const omarSuperPassword = process.env.SECOND_SUPER_USER_PASSWORD;
+	const omarPasswordHash = await bcrypt.hash(omarSuperPassword, 12);
+	const secondSuperUser = await prisma.user.upsert({
+		where: { email: omarSuperMail },
+		update: {
+			status: 'ACTIVE',
+			role: 'SUPER_USER',
+			passwordHash: omarPasswordHash,
+		},
+		create: {
+			status: 'ACTIVE',
+			role: 'SUPER_USER',
+			campus: "Benguerir",
+			email: omarSuperMail,
+			passwordHash: omarPasswordHash,
+			lastName: process.env.SECOND_SUPER_USER_LAST_NAME,
+			firstName: process.env.SECOND_SUPER_USER_FIRST_NAME,
+			phoneNumber: process.env.SECOND_SUPER_USER_PHONE_NUMBER,
+		},
+	});
+	console.log(`Seeded SUPER_USER: ${secondSuperUser.email}`);
 }
 
 main()
