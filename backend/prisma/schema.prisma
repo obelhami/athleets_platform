@@ -8,6 +8,7 @@ datasource db {
 }
 
 enum Role {
+  BDS
   PLAYER
   CAPTAIN
   SUPER_USER
@@ -21,8 +22,8 @@ enum AccountStatus {
 
 enum TokenType {
   SET_PASSWORD
-  PASSWORD_RESET
   REFRESH_TOKEN
+  PASSWORD_RESET
 }
 
 // 1. Pending BDS registration requests awaiting Super User approval
@@ -47,11 +48,12 @@ model BDS {
   phoneNumber  String
   passwordHash String?
   status       AccountStatus @default(PENDING) // PENDING until password is set, then ACTIVE
-
+  role         Role          @default(BDS)
   tokens       AuthToken[]
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
+  @@index([role])
   @@index([campus])
 }
 

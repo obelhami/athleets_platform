@@ -33,9 +33,11 @@ function escapeHtml(value = '') {
 // --------------------------------------------------
 
 export async function sendBDSInvitation(email, firstName, token) {
-  const invitationLink =
+    console.log("tookeeen ---->>>> ", token);
+    const invitationLink =
     `${process.env.FRONTEND_URL}/activate-account?token=${encodeURIComponent(token)}`;
-
+    
+    console.log("token ---> ", invitationLink);
   const safeFirstName = escapeHtml(firstName);
 
   await transporter.sendMail({
@@ -77,70 +79,6 @@ export async function sendBDSInvitation(email, firstName, token) {
 
         <p>
           If you did not request this account, you can ignore this email.
-        </p>
-
-        <hr />
-
-        <p style="color: #777; font-size: 12px;">
-          Athleets - 1337 Club of Sports
-        </p>
-      </div>
-    `,
-  });
-}
-
-// --------------------------------------------------
-// 2. PLAYER SET-PASSWORD INVITATION
-// --------------------------------------------------
-
-export async function sendPlayerSetPasswordInvitation(
-  email,
-  firstName,
-  token
-) {
-  const invitationLink =
-    `${process.env.FRONTEND_URL}/set-password?token=${encodeURIComponent(token)}`;
-
-  const safeFirstName = escapeHtml(firstName);
-
-  await transporter.sendMail({
-    from: process.env.SMTP_FROM,
-    to: email,
-    subject: 'Welcome to Athleets - Create your password',
-
-    html: `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto;">
-        <h2>Welcome to Athleets, ${safeFirstName}!</h2>
-
-        <p>
-          You have been added to your team on the Athleets
-          tournament management platform.
-        </p>
-
-        <p>
-          To access your account, you need to create your password.
-        </p>
-
-        <a
-          href="${invitationLink}"
-          style="
-            display: inline-block;
-            background-color: #2563eb;
-            color: white;
-            padding: 12px 20px;
-            text-decoration: none;
-            border-radius: 5px;
-          "
-        >
-          Create my password
-        </a>
-
-        <p style="margin-top: 20px;">
-          This link expires in 24 hours.
-        </p>
-
-        <p>
-          If you were not expecting this invitation, please ignore this email.
         </p>
 
         <hr />

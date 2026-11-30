@@ -16,7 +16,7 @@ async function main() {
 	const superPassword = process.env.SUPER_USER_PASSWORD || 'ChangeMe123!';
 	const passwordHash = await bcrypt.hash(superPassword, 12);
 
-	const superUser = await prisma.user.upsert({
+	const superUser = await prisma.bDS.upsert({
 		where: { email: superEmail },
 		update: {
 			role: 'SUPER_USER',
@@ -26,10 +26,11 @@ async function main() {
 			email: superEmail,
 			firstName: process.env.SUPER_USER_FIRST_NAME || 'Super',
 			lastName: process.env.SUPER_USER_LAST_NAME || 'Admin',
+			phoneNumber: "0708583255",
 			role: 'SUPER_USER',
 			status: 'ACTIVE',
 			passwordHash,
-			campus: null,
+			campus: "Benguerir",
 		},
 	});
 	console.log(`Seeded SUPER_USER: ${superUser.email}`);

@@ -2,68 +2,6 @@ import { prisma } from '../lib/prisma.js';
 import { generateInvitationToken } from '../utils/token.js';
 import { sendBDSInvitation } from '../services/emailService.js';
 
-// export async function acceptBDSRequest(req, res) {
-//   try {
-//     const { id } = req.params;
-
-//     console.log('BDS REQUEST ID:', id);
-//     // 1. Find the pending request
-//     const request = await prisma.bDSTemp.findUnique({
-//       where: {
-//         id: id,
-//       },
-//     });
-
-//  console.log('here test ---> ', request);
-
-//     if (!request) {
-//       return res.status(404).json({
-//         message: 'BDS request not found',
-//       });
-//     }
-
-
-//         const { token, tokenHash } = generateInvitationToken();
-//     // 2. Create the BDS user and delete temporary request
-//     const newBDS = await prisma.$transaction(async (tx) => {
-
-//       const user = await tx.bDS.create({
-//         data: {
-//           firstName: request.firstName,
-//           lastName: request.lastName,
-//           email: request.email,
-//           campus: request.campus,
-//           phoneNumber: request.phoneNumber,
-//           status: 'ACTIVE',
-//         },
-//       });
-
-//       await tx.bDSTemp.delete({
-//         where: {
-//           id: request.id,
-//         },
-//       });
-
-//       return user;
-//     });
-
-//     return res.status(200).json({
-//       message: 'BDS request accepted successfully',
-//       user: newBDS,
-//     });
-
-//   } catch (error) {
-//     console.error('ACCEPT BDS ERROR:', error);
-
-//     return res.status(500).json({
-//         message: 'Something went wrong',
-//         error: error.message
-//     });
-// }
-// }
-
-
-
 export async function acceptBDSRequest(req, res) {
     try {
         const { id } = req.params;
@@ -78,7 +16,7 @@ export async function acceptBDSRequest(req, res) {
                 message: 'BDS request not found',
             });
         }
-        
+
         // 2. Generate invitation token
         const { token, tokenHash } = generateInvitationToken();
         
