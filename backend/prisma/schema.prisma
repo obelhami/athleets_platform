@@ -8,6 +8,7 @@ datasource db {
 }
 
 enum Role {
+  BDS
   PLAYER
   SUPER_USER
 }
@@ -20,40 +21,40 @@ enum AccountStatus {
 
 enum TokenType {
   SET_PASSWORD
-  PASSWORD_RESET
   REFRESH_TOKEN
+  PASSWORD_RESET
 }
 
 enum TeamMemberRole {
-  CAPTAIN
   PLAYER
+  CAPTAIN
 }
 
 enum TournamentFormat {
-  GROUPS_BRACKETS
   LIGA_BRACKETS
+  GROUPS_BRACKETS
 }
 
 enum TournamentStatus {
-  DRAFT         // Created by BDS, teams/captains being set up
-  REGISTRATION  // Captains adding players to rosters
-  ONGOING       // Draw completed, matches in progress
-  COMPLETED     // Champion decided
+  DRAFT
+  ONGOING
+  COMPLETED
   CANCELLED
+  REGISTRATION
 }
 
 enum MatchStage {
-  LEAGUE
+  LIGA
+  FINAL
   GROUP
+  SEMI_FINAL
   ROUND_OF_16
   QUARTER_FINAL
-  SEMI_FINAL
-  FINAL         // Always 1 leg
 }
 
 enum MatchStatus {
-  SCHEDULED
   LIVE
+  SCHEDULED
   FINISHED
   CANCELLED
 }
@@ -61,91 +62,42 @@ enum MatchStatus {
 enum MatchEventType {
   GOAL
   OWN_GOAL
-  YELLOW_CARD
   RED_CARD
+  YELLOW_CARD
 }
 
-// 1. Pending BDS registration requests awaiting Super User approval
 model BDSTemp {
-  id          String   @id @default(uuid())
-  email       String   @unique
+  id          String           @id @default(uuid())
+  email       String           @unique
   campus      String
   firstName   String
   lastName    String
   phoneNumber String
 
-  createdAt   DateTime @default(now())
+  createdAt   DateTime         @default(now())
 }
 
-// 2. Approved BDS accounts (created when Super User approves BDSTemp)
-model BDS {
-  id           String        @id @default(uuid())
-  email        String        @unique
-  campus       String
+model User {
+  id           String            @id @default(uuid())
+  email        String            @unique
   firstName    String
   lastName     String
-  phoneNumber  String
+  campus       String?
+  role         Role              @default(PLAYER)
+  status       AccountStatus     @default(ACTIVE)
+
+  phoneNumber  String?
   passwordHash String?
-  status       AccountStatus @default(PENDING) // PENDING until password is set, then ACTIVE
 
-  tokens       AuthToken[]
-  tournaments  Tournament[]
+  intraId      Int?              @unique
+  intraLogin   String?           @unique
+  avatarUrl    String?
 
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
 
-  @@index([campus])
-}
-
-// 3. Students (42 OAuth) & seeded SUPER_USER
-model User {
-  id              String        @id @default(uuid())
-  email           String        @unique
-  firstName       String
-  lastName        String
-  role            Role          @default(PLAYER)
-  status          AccountStatus @default(ACTIVE)
-  passwordHash    String?       // Used by seeded SUPER_USER
-
-  // 42 OAuth fields (used by PLAYER; null for SUPER_USER)
-  intraId         Int?          @unique
-  intraLogin      String?       @unique
-  avatarUrl       String?
-
-  // Campus scoping (nullable for global SUPER_USER)
-  campus          String?
-
-  tokens          AuthToken[]
-  teamMemberships TeamMember[]
-  matchEvents     MatchEvent[]  @relation("EventPlayer")
-  assists         MatchEvent[]  @relation("EventAssister")
-  suspensions     Suspension[]
-
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
-
-  @@index([campus])
   @@index([role])
-}
-
-// Handles BDS "Set Password" links & Refresh/Reset tokens for both User and BDS
-model AuthToken {
-  id        String    @id @default(uuid())
-  tokenHash String    @unique
-  type      TokenType
-  expiresAt DateTime
-  usedAt    DateTime?
-
-  userId    String?
-  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  bdsId     String?
-  bds       BDS?      @relation(fields: [bdsId], references: [id], onDelete: Cascade)
-
-  createdAt DateTime  @default(now())
-
-  @@index([userId])
-  @@index([bdsId])
+  @@index([campus])
 }
 
 // ==========================================
@@ -155,26 +107,23 @@ model AuthToken {
 model Tournament {
   id                String           @id @default(uuid())
   name              String
-  campus            String           // Uppercase campus inherited from creator BDS
+  campus            String
   format            TournamentFormat
   status            TournamentStatus @default(DRAFT)
 
-  // Format & Participation Settings
-  teamCount         Int              // Total teams (e.g., 8, 12, 16)
+  teamCount         Int
   minPlayersPerTeam Int              @default(5)
   maxPlayersPerTeam Int              @default(10)
-  leagueLegs        Int              @default(1) // 1 = single-leg, 2 = double-leg (for liga or group stage)
-  groupCount        Int?             // Required only for GROUPS_BRACKETS (e.g., 2, 4)
-  qualifiersCount   Int              // Teams advancing to brackets (e.g., 4, 8, 16)
-  bracketLegs       Int              @default(1) // 1 or 2 for knockout rounds (Final is always 1)
+  leagueLegs        Int              @default(1)
+  groupCount        Int?
+  qualifiersCount   Int
+  bracketLegs       Int              @default(1)
 
-  // Schedule Settings
   startDate         DateTime
-  playDays          String[]         // e.g., ["SATURDAY", "SUNDAY"]
-  dailyStartTime    String           // "HH:mm" e.g., "09:00"
-  dailyEndTime      String           // "HH:mm" e.g., "18:00"
+  playDays          String[]
+  dailyStartTime    String
+  dailyEndTime      String
 
-  // Ownership & Relations
   bdsId             String
   bds               BDS              @relation(fields: [bdsId], references: [id])
 
@@ -194,7 +143,7 @@ model Tournament {
 
 model Group {
   id           String     @id @default(uuid())
-  name         String     // e.g., "Group A", "Group B"
+  name         String
   tournamentId String
   tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
 
@@ -244,7 +193,6 @@ model TeamMember {
 
   joinedAt     DateTime       @default(now())
 
-  // Guarantees a player belongs to at most ONE team per tournament
   @@unique([tournamentId, userId])
   @@index([teamId])
 }
@@ -252,9 +200,9 @@ model TeamMember {
 model Match {
   id            String       @id @default(uuid())
   stage         MatchStage
-  roundNumber   Int          // Matchday 1, 2, 3... or knockout round order
-  legNumber     Int          @default(1) // 1 or 2 (always 1 for FINAL)
-  bracketSlot   Int?         // Pairs Leg 1 & Leg 2 in double-leg knockouts (e.g., QF1 = 1)
+  roundNumber   Int
+  legNumber     Int          @default(1)
+  bracketSlot   Int?
   scheduledAt   DateTime?
   status        MatchStatus  @default(SCHEDULED)
 
@@ -272,7 +220,7 @@ model Match {
 
   homeScore     Int          @default(0)
   awayScore     Int          @default(0)
-  winnerTeamId  String?      // Explicit winner (used if knockout ends in penalties)
+  winnerTeamId  String?
   winnerTeam    Team?        @relation("MatchWinner", fields: [winnerTeamId], references: [id])
 
   events        MatchEvent[]
