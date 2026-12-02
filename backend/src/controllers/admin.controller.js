@@ -5,87 +5,61 @@ import { sendBDSInvitation } from '../services/emailService.js';
 export async function acceptBDSRequest(req, res) {
     try {
         const { id } = req.params;
-        
-        // 1. Find the pending request
+
+        // 1. Find pending BDS request
         const request = await prisma.bDSTemp.findUnique({
             where: { id },
         });
-        
+
         if (!request) {
             return res.status(404).json({
-                message: 'BDS request not found',
+                message: 'BDS request not found.',
             });
         }
 
         // 2. Generate invitation token
         const { token, tokenHash } = generateInvitationToken();
-        
-        // 3. Set expiration to 24 hours
+
+        // 3. Set expiration (24 hours)
         const expiresAt = new Date(
             Date.now() + 24 * 60 * 60 * 1000
         );
-        
-        // 4. Create BDS account + token + delete request
-        const newBDS = await prisma.$transaction(async (tx) => {
-            
-            const user = await tx.bDS.create({
-                data: {
-                    firstName: request.firstName,
-                    lastName: request.lastName,
-                    email: request.email,
-                    campus: request.campus,
-                    phoneNumber: request.phoneNumber,
-                    
-                    status: 'PENDING',
-                    passwordHash: null,
-                },
-                select: {
-                    id: true,
-                    firstName: true,
-                    lastName: true,
-                    email: true,
-                    campus: true,
-                    status: true,
-                },
-            });
-            
-            // Save invitation token hash
-            await tx.authToken.create({
-                data: {
-                    tokenHash,
-                    type: 'SET_PASSWORD',
-                    expiresAt,
-                    bdsId: user.id,
-                },
-            });
-            
-            // Delete temporary request
-            await tx.bDSTemp.delete({
-                where: { id },
-            });
-            
-            return user;
+
+        // 4. Save invitation hash and expiration
+        const updatedRequest = await prisma.bDSTemp.update({
+            where: { id },
+            data: {
+                invitationTokenHash: tokenHash,
+                invitationExpiresAt: expiresAt,
+                invitationUsedAt: null,
+            },
         });
-        
+
         // 5. Send invitation email
         await sendBDSInvitation(
-            newBDS.email,
-            newBDS.firstName,
+            updatedRequest.email,
+            updatedRequest.firstName,
             token
         );
-        
+
         // 6. Return success
-        return res.status(201).json({
-            message: 'BDS request accepted and invitation email sent successfully',
-            user: newBDS,
+        return res.status(200).json({
+            message: 'BDS request accepted. Invitation email sent successfully.',
+            request: {
+                id: updatedRequest.id,
+                firstName: updatedRequest.firstName,
+                lastName: updatedRequest.lastName,
+                email: updatedRequest.email,
+                campus: updatedRequest.campus,
+                invitationExpiresAt: updatedRequest.invitationExpiresAt,
+            },
         });
-        
+
     } catch (error) {
         console.error('ACCEPT BDS ERROR:', error);
-        
+
         return res.status(500).json({
-            message: 'Something went wrong',
-            error: error.message,
+            message: 'Something went wrong.',
         });
     }
 }

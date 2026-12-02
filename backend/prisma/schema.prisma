@@ -34,6 +34,10 @@ model BDSTemp {
   lastName    String
   phoneNumber String
 
+  invitationTokenHash String?   @unique
+  invitationExpiresAt DateTime?
+  invitationUsedAt    DateTime?
+
   createdAt   DateTime         @default(now())
 }
 
