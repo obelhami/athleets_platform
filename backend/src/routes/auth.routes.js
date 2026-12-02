@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../middlewares/auth.middleware.js';
 import { redirectTo42, handle42Callback } from '../controllers/auth42.controller.js';
-import { signupFunction, setPassword, login } from '../controllers/auth.controller.js';
+import { signupFunction, setPassword, login, resetPassword, forgotPassword} from '../controllers/auth.controller.js';
 
 const router = Router();
 
@@ -11,6 +11,8 @@ router.post('/signup', signupFunction);
 router.post('/login', login);
 
 router.post('/set-password', setPassword);
+router.post('/reset-password', resetPassword);
+router.post('/forgot-password', forgotPassword);
 
 
 router.get('/me', authenticate, (req, res) => {
