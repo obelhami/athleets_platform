@@ -8,8 +8,6 @@ import {
     resetPasswordLimiter,
 } from '../middlewares/rateLimiters.js';
 
-
-
 const router = Router();
 
 router.get('/42', redirectTo42);

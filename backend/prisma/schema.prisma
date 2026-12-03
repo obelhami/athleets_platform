@@ -10,7 +10,6 @@ datasource db {
 enum Role {
   BDS
   PLAYER
-  CAPTAIN
   SUPER_USER
 }
 
@@ -26,6 +25,48 @@ enum TokenType {
   PASSWORD_RESET
 }
 
+enum TeamMemberRole {
+  PLAYER
+  CAPTAIN
+}
+
+enum TournamentFormat {
+  LIGA
+  GROUPS
+}
+
+enum TournamentStatus {
+  DRAFT
+  ONGOING
+  COMPLETED
+  CANCELLED
+  REGISTRATION
+}
+
+enum MatchStage {
+  LIGA
+  FINAL
+  GROUP
+  PLAYOFF
+  SEMI_FINAL
+  ROUND_OF_16
+  QUARTER_FINAL
+}
+
+enum MatchStatus {
+  LIVE
+  FINISHED
+  SCHEDULED
+  CANCELLED
+}
+
+enum MatchEventType {
+  GOAL
+  OWN_GOAL
+  RED_CARD
+  YELLOW_CARD
+}
+
 model BDSTemp {
   id          String           @id @default(uuid())
   email       String           @unique
@@ -34,9 +75,9 @@ model BDSTemp {
   lastName    String
   phoneNumber String
 
+  invitationUsedAt    DateTime?
   invitationTokenHash String?   @unique
   invitationExpiresAt DateTime?
-  invitationUsedAt    DateTime?
 
   createdAt   DateTime         @default(now())
 }
@@ -50,11 +91,9 @@ model User {
   role         Role              @default(PLAYER)
   status       AccountStatus     @default(ACTIVE)
 
-  // SUPER USER & BDS things;
   phoneNumber  String?
   passwordHash String?
 
-  // 42 OAuth fields
   intraId      Int?              @unique
   intraLogin   String?           @unique
   avatarUrl    String?
@@ -64,4 +103,150 @@ model User {
 
   @@index([role])
   @@index([campus])
+}
+
+// ==========================================
+// TOURNAMENT SYSTEM MODELS
+// ==========================================
+
+model Tournament {
+  id                String           @id @default(uuid())
+  name              String
+  campus            String
+  format            TournamentFormat
+  status            TournamentStatus @default(DRAFT)
+
+  teamCount         Int
+  minPlayersPerTeam Int              @default(5)
+  maxPlayersPerTeam Int              @default(10)
+  leagueLegs        Int              @default(1)
+  groupCount        Int?
+  qualifiersCount   Int
+  bracketLegs       Int              @default(1)
+
+  startDate         DateTime
+  playDays          String[]
+  dailyStartTime    String
+  dailyEndTime      String
+
+  bdsId             String
+  bds               BDS              @relation(fields: [bdsId], references: [id])
+
+  groups            Group[]
+  teams             Team[]
+  members           TeamMember[]
+  matches           Match[]
+
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@index([campus])
+  @@index([bdsId])
+  @@index([status])
+}
+
+model Group {
+  id           String     @id @default(uuid())
+  name         String
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  teams        Team[]
+  matches      Match[]
+
+  @@unique([tournamentId, name])
+}
+
+model Team {
+  id           String       @id @default(uuid())
+  name         String
+  logoUrl      String?
+
+  tournamentId String
+  tournament   Tournament   @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  groupId      String?
+  group        Group?       @relation(fields: [groupId], references: [id], onDelete: SetNull)
+
+  members      TeamMember[]
+  events       MatchEvent[]
+
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@unique([tournamentId, name])
+  @@index([tournamentId])
+  @@index([groupId])
+}
+
+model TeamMember {
+  id           String         @id @default(uuid())
+  role         TeamMemberRole @default(PLAYER)
+
+  tournamentId String
+  tournament   Tournament     @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  teamId       String
+  team         Team           @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  userId       String
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  joinedAt     DateTime       @default(now())
+
+  @@unique([tournamentId, userId])
+  @@index([teamId])
+}
+
+model Match {
+  id            String       @id @default(uuid())
+  stage         MatchStage
+  roundNumber   Int
+  legNumber     Int          @default(1)
+  bracketSlot   Int?
+  scheduledAt   DateTime?
+  status        MatchStatus  @default(SCHEDULED)
+
+  tournamentId  String
+  tournament    Tournament   @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  groupId       String?
+  group         Group?       @relation(fields: [groupId], references: [id], onDelete: SetNull)
+
+  homeTeamId    String
+  homeTeam      Team         @relation("HomeTeam", fields: [homeTeamId], references: [id])
+
+  awayTeamId    String
+  awayTeam      Team         @relation("AwayTeam", fields: [awayTeamId], references: [id])
+
+  events        MatchEvent[]
+
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([tournamentId, stage])
+  @@index([scheduledAt])
+}
+
+model MatchEvent {
+  id             String         @id @default(uuid())
+  type           MatchEventType
+  minute         Int?
+
+  matchId        String
+  match          Match          @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  teamId         String
+  team           Team           @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  playerId       String
+  player         User           @relation("EventPlayer", fields: [playerId], references: [id])
+
+  assistPlayerId String?
+  assistPlayer   User?          @relation("EventAssister", fields: [assistPlayerId], references: [id])
+
+  createdAt      DateTime       @default(now())
+
+  @@index([matchId])
+  @@index([playerId])
 }
