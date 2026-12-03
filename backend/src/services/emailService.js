@@ -90,3 +90,55 @@ export async function sendBDSInvitation(email, firstName, token) {
     `,
   });
 }
+
+
+
+export async function sendPasswordResetEmail(email, token) {
+    const resetUrl =
+        `${process.env.FRONTEND_URL}/reset-password?token=${encodeURIComponent(token)}`;
+
+    await transporter.sendMail({
+        from: process.env.SMTP_USER,
+        to: email,
+        subject: 'Reset your Athleets password',
+
+        html: `
+            <!DOCTYPE html>
+            <html>
+                <body style="font-family: Arial, sans-serif; color: #333;">
+                    <h2>Password Reset</h2>
+
+                    <p>
+                        We received a request to reset your Athleets account password.
+                    </p>
+
+                    <p>
+                        Click the button below to choose a new password.
+                    </p>
+
+                    <a
+                        href="${resetUrl}"
+                        style="
+                            display: inline-block;
+                            padding: 12px 24px;
+                            background-color: #2563eb;
+                            color: white;
+                            text-decoration: none;
+                            border-radius: 6px;
+                        "
+                    >
+                        Reset Password
+                    </a>
+
+                    <p>
+                        This link expires in 15 minutes.
+                    </p>
+
+                    <p>
+                        If you did not request a password reset, you can ignore this email.
+                    </p>
+                </body>
+            </html>
+        `,
+    });
+}

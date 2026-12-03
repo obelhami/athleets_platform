@@ -2,77 +2,99 @@ import { prisma } from '../lib/prisma.js';
 import { verifyAccessToken } from '../utils/jwt.js';
 
 export async function authenticate(req, res, next) {
-	try {
-		const authHeader = req.headers.authorization;
-		const token =
-			authHeader && authHeader.startsWith('Bearer ')
-				? authHeader.split(' ')[1]
-				: req.cookies?.access_token;
+    try {
+        const authHeader = req.headers.authorization;
 
-		if (!token) {
-			return res.status(401).json({ message: 'Authentication required' });
-		}
+        const token =
+            authHeader && authHeader.startsWith('Bearer ')
+                ? authHeader.split(' ')[1]
+                : req.cookies?.access_token;
 
-		const payload = verifyAccessToken(token);
+        if (!token) {
+            return res.status(401).json({
+                message: 'Authentication required.',
+            });
+        }
 
-		if (payload.role === 'BDS') {
-			const bds = await prisma.bDS.findUnique({
-				where: { id: payload.sub },
-				select: {
-					id: true,
-					email: true,
-					firstName: true,
-					lastName: true,
-					phoneNumber: true,
-					campus: true,
-					status: true,
-				},
-			});
+        const payload = verifyAccessToken(token);
 
-			if (!bds || bds.status !== 'ACTIVE') {
-				return res.status(403).json({ message: 'Account inactive or not found' });
-			}
+        // BDS authentication
+        if (payload.role === 'BDS') {
+            const bds = await prisma.bDS.findUnique({
+                where: { id: payload.sub },
+                select: {
+                    id: true,
+                    email: true,
+                    firstName: true,
+                    lastName: true,
+                    phoneNumber: true,
+                    campus: true,
+                    status: true,
+                },
+            });
 
-			console.log('Authenticated BDS user:', bds);
-			req.user = {
-				...bds,
-				role: 'BDS',
-			};
-			return next();
-		}
+            if (!bds || bds.status !== 'ACTIVE') {
+                return res.status(403).json({
+                    message: 'Account inactive or not found.',
+                });
+            }
 
-		const user = await prisma.user.findUnique({
-			where: { id: payload.sub },
-			select: {
-				id: true,
-				email: true,
-				firstName: true,
-				lastName: true,
-				role: true,
-				status: true,
-				intraId: true,
-				intraLogin: true,
-				avatarUrl: true,
-				campus: true,
-			},
-		});
+            req.user = {
+                ...bds,
+                role: 'BDS',
+            };
 
-		if (!user || user.status !== 'ACTIVE') {
-			return res.status(403).json({ message: 'Account inactive or not found' });
-		}
+            return next();
+        }
 
-		req.user = user;
-		next();
-	} catch {
-		return res.status(401).json({ message: 'Invalid or expired token' });
-	}
+        // Regular user authentication
+        const user = await prisma.user.findUnique({
+            where: { id: payload.sub },
+            select: {
+                id: true,
+                email: true,
+                firstName: true,
+                lastName: true,
+                role: true,
+                status: true,
+                intraId: true,
+                intraLogin: true,
+                avatarUrl: true,
+                campus: true,
+            },
+        });
+
+        if (!user || user.status !== 'ACTIVE') {
+            return res.status(403).json({
+                message: 'Account inactive or not found.',
+            });
+        }
+
+        req.user = user;
+        next();
+
+    } catch (error) {
+        return res.status(401).json({
+            message: 'Invalid or expired token.',
+        });
+    }
 }
 
 export function authorize(...allowedRoles) {
-	return (req, res, next) => {
-		if (!req.user || !allowedRoles.includes(req.user.role)) {
-			return res.status(403).json({ message: 'Insufficient permissions' });
-		}
-		next();
-	};
+    return (req, res, next) => {
+
+        if (!req.user) {
+            return res.status(401).json({
+                message: 'Authentication required.',
+            });
+        }
+
+        if (!allowedRoles.includes(req.user.role)) {
+            return res.status(403).json({
+                message: 'You do not have permission to perform this action.',
+            });
+        }
+
+        next();
+    };
 }
