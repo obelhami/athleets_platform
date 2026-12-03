@@ -31,8 +31,8 @@ enum TeamMemberRole {
 }
 
 enum TournamentFormat {
-  LIGA_BRACKETS
-  GROUPS_BRACKETS
+  LIGA
+  GROUPS
 }
 
 enum TournamentStatus {
@@ -47,6 +47,7 @@ enum MatchStage {
   LIGA
   FINAL
   GROUP
+  PLAYOFF
   SEMI_FINAL
   ROUND_OF_16
   QUARTER_FINAL
@@ -54,8 +55,8 @@ enum MatchStage {
 
 enum MatchStatus {
   LIVE
-  SCHEDULED
   FINISHED
+  SCHEDULED
   CANCELLED
 }
 
@@ -73,6 +74,10 @@ model BDSTemp {
   firstName   String
   lastName    String
   phoneNumber String
+
+  invitationUsedAt    DateTime?
+  invitationTokenHash String?   @unique
+  invitationExpiresAt DateTime?
 
   createdAt   DateTime         @default(now())
 }
@@ -131,7 +136,6 @@ model Tournament {
   teams             Team[]
   members           TeamMember[]
   matches           Match[]
-  suspensions       Suspension[]
 
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
@@ -165,9 +169,6 @@ model Team {
   group        Group?       @relation(fields: [groupId], references: [id], onDelete: SetNull)
 
   members      TeamMember[]
-  homeMatches  Match[]      @relation("HomeTeam")
-  awayMatches  Match[]      @relation("AwayTeam")
-  wonMatches   Match[]      @relation("MatchWinner")
   events       MatchEvent[]
 
   createdAt    DateTime     @default(now())
@@ -218,14 +219,7 @@ model Match {
   awayTeamId    String
   awayTeam      Team         @relation("AwayTeam", fields: [awayTeamId], references: [id])
 
-  homeScore     Int          @default(0)
-  awayScore     Int          @default(0)
-  winnerTeamId  String?
-  winnerTeam    Team?        @relation("MatchWinner", fields: [winnerTeamId], references: [id])
-
   events        MatchEvent[]
-  causedBans    Suspension[] @relation("SuspensionSourceMatch")
-  servedBans    Suspension[] @relation("SuspensionServedMatch")
 
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
@@ -255,26 +249,4 @@ model MatchEvent {
 
   @@index([matchId])
   @@index([playerId])
-}
-
-model Suspension {
-  id              String     @id @default(uuid())
-  reason          String     @default("RED_CARD")
-  isServed        Boolean    @default(false)
-
-  tournamentId    String
-  tournament      Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
-
-  userId          String
-  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  sourceMatchId   String
-  sourceMatch     Match      @relation("SuspensionSourceMatch", fields: [sourceMatchId], references: [id])
-
-  servedInMatchId String?
-  servedInMatch   Match?     @relation("SuspensionServedMatch", fields: [servedInMatchId], references: [id])
-
-  createdAt       DateTime   @default(now())
-
-  @@index([tournamentId, userId, isServed])
 }
