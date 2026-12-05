@@ -68,6 +68,19 @@ enum MatchEventType {
   YELLOW_CARD
 }
 
+enum MarketWindowType {
+  WINTER_MARKET
+  SUMMER_MARKET
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+  EXPIRED
+}
+
 model BDSTemp {
   id          String @id @default(uuid())
   email       String @unique
@@ -141,10 +154,15 @@ model Tournament {
   bdsId String
   bds   User   @relation("BDS_Tournaments", fields: [bdsId], references: [id], onDelete: Restrict)
 
-  groups  Group[]
+  // Market things;
+  activeMarketType  MarketWindowType?
+  marketOpenedAt    DateTime?
+  marketClosesAt    DateTime?
+
   teams   Team[]
-  members TeamMember[]
+  groups  Group[]
   matches Match[]
+  members TeamMember[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
