@@ -6,6 +6,8 @@ import authRoutes from './routes/auth.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import tournamentRoutes from './routes/tournament.routes.js';
 import matchRoutes from './routes/match.routes.js';
+import groupRoutes from './routes/group.routes.js';
+
 
 
 const app = express();
@@ -29,6 +31,8 @@ app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/tournaments', tournamentRoutes);
 app.use('/api/matches', matchRoutes);
+app.use('/api/groups', groupRoutes);
+
 
 
 app.listen(port, () => {
