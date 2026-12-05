@@ -63,6 +63,7 @@ enum MatchStatus {
 enum MatchEventType {
   GOAL
   OWN_GOAL
+  PENALTY_GOAL
   RED_CARD
   YELLOW_CARD
 }
@@ -179,6 +180,11 @@ model Team {
   members TeamMember[]
   events  MatchEvent[]
 
+  // Match relationships
+  homeMatches Match[] @relation("HomeMatches")
+  awayMatches Match[] @relation("AwayMatches")
+  wonMatches  Match[] @relation("MatchWinner")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -215,12 +221,30 @@ model Match {
   scheduledAt DateTime?
   status      MatchStatus @default(SCHEDULED)
 
+  // Teams playing
+  homeTeamId String
+  homeTeam   Team   @relation("HomeMatches", fields: [homeTeamId], references: [id])
+
+  awayTeamId String
+  awayTeam   Team   @relation("AwayMatches", fields: [awayTeamId], references: [id])
+
+  // Goals scored
+  homeScore Int @default(0)
+  awayScore Int @default(0)
+
+  // Match winner
+  winnerTeamId String?
+  winnerTeam   Team?   @relation("MatchWinner", fields: [winnerTeamId], references: [id])
+
+  // Tournament
   tournamentId String
   tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
 
+  // Group (optional)
   groupId String?
   group   Group?  @relation(fields: [groupId], references: [id], onDelete: SetNull)
 
+  // Goals, cards, etc.
   events MatchEvent[]
 
   createdAt DateTime @default(now())

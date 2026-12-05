@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import authRoutes from './routes/auth.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import tournamentRoutes from './routes/tournament.routes.js';
+import matchRoutes from './routes/match.routes.js';
 
 
 const app = express();
@@ -27,6 +28,8 @@ app.get('/', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/tournaments', tournamentRoutes);
+app.use('/api/matches', matchRoutes);
+
 
 app.listen(port, () => {
   console.log(`app listening on port ${port}`);
