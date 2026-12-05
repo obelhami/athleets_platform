@@ -30,6 +30,10 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/tournaments', marketRoutes);
 app.use('/api/tournaments', tournamentRoutes);
 app.use('/api/tournaments', teamRosterRoutes);
+app.use('/api/matches', matchRoutes);
+app.use('/api/groups', groupRoutes);
+
+
 
 app.listen(port, () => {
 	console.log(`app listening on port ${port}`);

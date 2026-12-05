@@ -9,130 +9,92 @@ const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
  * BDS creates a new tournament scoped to their own campus.
  */
 export async function createTournament(req, res) {
-	try {
-		const {
-			name,
-			format,
-			teamCount,
-			minPlayersPerTeam = 5,
-			maxPlayersPerTeam = 10,
-			leagueLegs = 1,
-			groupCount = null,
-			qualifiersCount = null,
-			bracketLegs = null,
-			startDate,
-			playDays,
-			dailyStartTime,
-			dailyEndTime,
-			matchDurationMinutes = 40,
-			breakBetweenMinutes = 10,
-		} = req.body;
+    try {
+        const {
+            name,
+            format,
+            teamCount,
+            minPlayersPerTeam = 5,
+            maxPlayersPerTeam = 10,
+            leagueLegs = 1,
+            groupCount = null,
+            qualifiersCount = null,
+            bracketLegs = null,
+            startDate
+        } = req.body;
 
-		// 1. Validate core required fields
-		if (!name || !format || !teamCount || !startDate || !Array.isArray(playDays) || playDays.length === 0) {
-			return res.status(400).json({
-				message: 'name, format, teamCount, startDate, and playDays are required',
-			});
-		}
+        // 1. Check authenticated user
+        if (!req.user || !req.user.id) {
+            return res.status(401).json({
+                message: "Authentication required.",
+            });
+        }
 
-		if (!VALID_FORMATS.includes(format)) {
-			return res.status(400).json({ message: `format must be one of: ${VALID_FORMATS.join(', ')}` });
-		}
+        // 2. Check permissions
+        if (!["BDS", "SUPER_USER"].includes(req.user.role)) {
+            return res.status(403).json({
+                message: "You are not allowed to create tournaments.",
+            });
+        }
 
-		const parsedTeamCount = Number(teamCount);
-		if (!Number.isInteger(parsedTeamCount) || parsedTeamCount < 2) {
-			return res.status(400).json({ message: 'teamCount must be an integer of at least 2' });
-		}
+        // 3. Validate required fields
+        if (!name || !format || !teamCount || !startDate) {
+            return res.status(400).json({
+                message: "Missing required tournament fields.",
+            });
+        }
 
-		if (![1, 2].includes(Number(leagueLegs))) {
-			return res.status(400).json({ message: 'leagueLegs must be 1 or 2' });
-		}
+        if (!VALID_FORMATS.includes(format)) {
+            return res.status(400).json({
+                message: `format must be one of: ${VALID_FORMATS.join(", ")}`,
+            });
+        }
 
-		// 2. Format-specific validations
-		if (format === 'GROUPS_BRACKETS') {
-			const parsedGroups = Number(groupCount);
-			const parsedQualifiers = Number(qualifiersCount);
-			if (!parsedGroups || parsedGroups < 2 || parsedTeamCount % parsedGroups !== 0) {
-				return res.status(400).json({
-					message: 'GROUPS_BRACKETS requires groupCount >= 2 that divides teamCount evenly',
-				});
-			}
-			if (!parsedQualifiers || parsedQualifiers < 2 || (parsedQualifiers & (parsedQualifiers - 1)) !== 0) {
-				return res.status(400).json({
-					message: 'qualifiersCount must be a power of 2 (e.g., 4, 8, 16)',
-				});
-			}
-			if (![1, 2].includes(Number(bracketLegs))) {
-				return res.status(400).json({ message: 'bracketLegs must be 1 or 2' });
-			}
-		}
+        // 4. Create tournament
+        const tournament = await prisma.tournament.create({
+            data: {
+                name,
+                campus: req.user.campus,
+                format,
+                status: "DRAFT",
 
-		if (format === 'LIGA_BRACKETS') {
-			const parsedQualifiers = Number(qualifiersCount);
-			if (
-				!parsedQualifiers ||
-				parsedQualifiers < 2 ||
-				parsedQualifiers > parsedTeamCount ||
-				(parsedQualifiers & (parsedQualifiers - 1)) !== 0
-			) {
-				return res.status(400).json({
-					message: 'LIGA_BRACKETS requires qualifiersCount to be a power of 2 <= teamCount',
-				});
-			}
-			if (![1, 2].includes(Number(bracketLegs))) {
-				return res.status(400).json({ message: 'bracketLegs must be 1 or 2' });
-			}
-		}
+                teamCount: Number(teamCount),
+                minPlayersPerTeam: Number(minPlayersPerTeam),
+                maxPlayersPerTeam: Number(maxPlayersPerTeam),
 
-		// 3. Schedule & time-slot validations
-		const normalizedDays = [...new Set(playDays.map((d) => String(d).trim().toUpperCase()))];
-		if (!normalizedDays.every((d) => VALID_DAYS.includes(d))) {
-			return res.status(400).json({ message: 'playDays contains an invalid weekday name' });
-		}
+                leagueLegs: Number(leagueLegs),
+                groupCount: groupCount === null ? null : Number(groupCount),
+                qualifiersCount: qualifiersCount === null
+                    ? null
+                    : Number(qualifiersCount),
+                bracketLegs: bracketLegs === null
+                    ? null
+                    : Number(bracketLegs),
 
-		if (!TIME_REGEX.test(dailyStartTime) || !TIME_REGEX.test(dailyEndTime) || dailyStartTime >= dailyEndTime) {
-			return res.status(400).json({
-				message: 'dailyStartTime and dailyEndTime must be valid HH:mm strings with start < end',
-			});
-		}
+                startDate: new Date(startDate),
 
-		const parsedStartDate = new Date(startDate);
-		if (Number.isNaN(parsedStartDate.getTime())) {
-			return res.status(400).json({ message: 'Invalid startDate' });
-		}
+                // Connect existing authenticated user
+                bds: {
+                    connect: {
+                        id: req.user.id,
+                    },
+                },
+            },
+        });
 
-		// 4. Create tournament bound to the authenticated BDS and their campus
-		const tournament = await prisma.tournament.create({
-			data: {
-				name: name.trim(),
-				campus: req.user.campus,
-				format,
-				status: 'DRAFT',
-				teamCount: parsedTeamCount,
-				minPlayersPerTeam: Number(minPlayersPerTeam),
-				maxPlayersPerTeam: Number(maxPlayersPerTeam),
-				leagueLegs: Number(leagueLegs),
-				groupCount: format === 'GROUPS_BRACKETS' ? Number(groupCount) : null,
-				qualifiersCount: format === 'LIGA' ? null : Number(qualifiersCount),
-				bracketLegs: format === 'LIGA' ? null : Number(bracketLegs),
-				startDate: parsedStartDate,
-				playDays: normalizedDays,
-				dailyStartTime,
-				dailyEndTime,
-				matchDurationMinutes: Number(matchDurationMinutes),
-				breakBetweenMinutes: Number(breakBetweenMinutes),
-				bdsId: req.user.id,
-			},
-		});
+        return res.status(201).json({
+            message: "Tournament created successfully.",
+            tournament,
+        });
 
-		return res.status(201).json({
-			message: 'Tournament created successfully',
-			tournament,
-		});
-	} catch (error) {
-		console.error('Create tournament error:', error);
-		return res.status(500).json({ message: 'Internal server error' });
-	}
+    } catch (error) {
+        console.error("Create tournament error:", error);
+
+        return res.status(500).json({
+            message: "Failed to create tournament.",
+            error: error.message,
+        });
+    }
 }
 
 /**
@@ -142,6 +104,7 @@ export async function createTournament(req, res) {
  */
 export async function createTournamentTeam(req, res) {
 	try {
+		console.log('team ---> ', req.params);
 		const { tournamentId } = req.params;
 		const { name, logoUrl = null, captainUserId = null } = req.body;
 
@@ -377,3 +340,4 @@ export async function assignTeamCaptain(req, res) {
 		return res.status(500).json({ message: 'Internal server error' });
 	}
 }
+

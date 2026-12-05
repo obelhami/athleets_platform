@@ -4,7 +4,7 @@ import { createTournament, createTournamentTeam, assignTeamCaptain } from '../co
 
 const router = Router();
 
-router.post('/', authenticate, authorize('SUPER_USER', 'BDS'), createTournament);
+router.post('/create', authenticate, authorize('SUPER_USER', 'BDS'), createTournament);
 router.post('/:tournamentId/teams', authenticate, authorize('SUPER_USER', 'BDS'), createTournamentTeam);
 router.put('/:tournamentId/teams/:teamId/captain', authenticate, authorize('SUPER_USER', 'BDS'), assignTeamCaptain);
 
