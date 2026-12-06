@@ -57,7 +57,7 @@ export async function handle42Callback(req, res) {
 		}
 
 		const { access_token: ftAccessToken } = await tokenRes.json();
-		console.log('Received 42 access token:', ftAccessToken);
+		// console.log('Received 42 access token:', ftAccessToken);
 
 		// 2. Fetch student profile from 42 API
 		const meRes = await fetch(FT_ME_URL, {
@@ -133,7 +133,7 @@ export async function handle42Callback(req, res) {
 			},
 		});
 	} catch (error) {
-		console.error('42 OAuth callback error:', error);
+		// console.error('42 OAuth callback error:', error);
 		return res.status(500).json({ message: 'Internal server error during 42 authentication' });
 	}
 }

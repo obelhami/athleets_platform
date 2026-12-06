@@ -122,6 +122,10 @@ model User {
   scoredEvents   MatchEvent[] @relation("EventPlayer")
   assistedEvents MatchEvent[] @relation("EventAssister")
 
+  // Team invitations
+  sentInvitations     TeamInvite[] @relation("InviteSender")
+  receivedInvitations TeamInvite[] @relation("InviteRecipient")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -158,6 +162,8 @@ model Tournament {
   activeMarketType  MarketWindowType?
   marketOpenedAt    DateTime?
   marketClosesAt    DateTime?
+
+  teamInvite  TeamInvite[]
 
   teams   Team[]
   groups  Group[]
@@ -202,6 +208,8 @@ model Team {
   homeMatches Match[] @relation("HomeMatches")
   awayMatches Match[] @relation("AwayMatches")
   wonMatches  Match[] @relation("MatchWinner")
+
+  teamInvite  TeamInvite[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -293,4 +301,28 @@ model MatchEvent {
 
   @@index([matchId])
   @@index([playerId])
+}
+
+model TeamInvite {
+  id         String       @id @default(uuid())
+  status     InviteStatus @default(PENDING)
+  marketType MarketWindowType?
+
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  teamId String
+  team   Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  invitedById String
+  invitedBy   User   @relation("InviteSender", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation("InviteRecipient", fields: [userId], references: [id], onDelete: Cascade)
+
+  respondedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([tournamentId, userId, status])
+  @@index([teamId, status])
 }

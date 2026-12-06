@@ -20,7 +20,8 @@ export async function authenticate(req, res, next) {
 
         // BDS authentication
         if (payload.role === 'BDS') {
-            const bds = await prisma.bDS.findUnique({
+            console.log('Payload:', payload.sub); // Debugging line to check the payload
+            const bds = await prisma.user.findUnique({
                 where: { id: payload.sub },
                 select: {
                     id: true,
@@ -74,6 +75,7 @@ export async function authenticate(req, res, next) {
         next();
 
     } catch (error) {
+        console.error('Authentication error:', error);
         return res.status(401).json({
             message: 'Invalid or expired token.',
         });

@@ -19,10 +19,10 @@ import {
 const router = Router();
 
 // BDS tournament, team, captain, & transfer market controls
-router.post('/', authenticate, authorize('BDS'), createTournament);
-router.post('/:tournamentId/teams', authenticate, authorize('BDS'), createTournamentTeam);
-router.put('/:tournamentId/teams/:teamId/captain', authenticate, authorize('BDS'), assignTeamCaptain);
-router.patch('/:tournamentId/market', authenticate, authorize('BDS'), updateTournamentMarket);
+router.post('/', authenticate, authorize('BDS', 'SUPER_USER'), createTournament);
+router.post('/:tournamentId/teams', authenticate, authorize('BDS', 'SUPER_USER'), createTournamentTeam);
+router.put('/:tournamentId/teams/:teamId/captain', authenticate, authorize('BDS', 'SUPER_USER'), assignTeamCaptain);
+router.patch('/:tournamentId/market', authenticate, authorize('BDS', 'SUPER_USER'), updateTournamentMarket);
 
 // Player inbox & invite responses (placed before /:tournamentId parameterized routes)
 router.get('/invites/me', authenticate, authorize('PLAYER'), getMyInvites);

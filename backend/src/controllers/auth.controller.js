@@ -97,7 +97,7 @@ console.log('User found:', !!user);
             process.env.JWT_ACCESS_SECRET,
             {
                 subject: user.id,
-                expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
+                expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '60m',
                 issuer: 'athleets-api',
                 audience: 'athleets-client',
             }
