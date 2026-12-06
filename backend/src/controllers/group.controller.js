@@ -60,3 +60,102 @@ export async function createGroup(req, res) {
         });
     }
 }
+
+
+
+export async function addTeamToGroup(req, res) {
+    try {
+        const { groupId } = req.params;
+        const { teamId } = req.body;
+
+        // 1. Validate request
+        if (!teamId) {
+            return res.status(400).json({
+                message: 'teamId is required.',
+            });
+        }
+
+        // 2. Find the group
+        const group = await prisma.group.findUnique({
+            where: {
+                id: groupId,
+            },
+        });
+
+        if (!group) {
+            return res.status(404).json({
+                message: 'Group not found.',
+            });
+        }
+
+        // 3. Find the team
+        const team = await prisma.team.findUnique({
+            where: {
+                id: teamId,
+            },
+        });
+
+        if (!team) {
+            return res.status(404).json({
+                message: 'Team not found.',
+            });
+        }
+
+        // 4. Check if both belong to the same tournament
+        if (team.tournamentId !== group.tournamentId) {
+            return res.status(400).json({
+                message: 'Team and group must belong to the same tournament.',
+            });
+        }
+
+        // 5. Check if team is already assigned
+        if (team.groupId) {
+            return res.status(409).json({
+                message: team.groupId === groupId
+                    ? 'Team is already assigned to this group.'
+                    : 'Team is already assigned to another group.',
+            });
+        }
+
+        // 6. Assign team to group atomically
+        const result = await prisma.team.updateMany({
+            where: {
+                id: teamId,
+                groupId: null,
+                tournamentId: group.tournamentId,
+            },
+            data: {
+                groupId: groupId,
+            },
+        });
+
+        // Another request might have assigned this team meanwhile
+        if (result.count === 0) {
+            return res.status(409).json({
+                message: 'Team is already assigned to a group.',
+            });
+        }
+
+        // 7. Retrieve updated team
+        const updatedTeam = await prisma.team.findUnique({
+            where: {
+                id: teamId,
+            },
+        });
+
+        // 8. Return response
+        return res.status(200).json({
+            message: 'Team added to group successfully.',
+            team: updatedTeam,
+        });
+
+    } catch (error) {
+        console.error('ADD TEAM TO GROUP ERROR:', error);
+
+        return res.status(500).json({
+            message: 'Internal server error.',
+        });
+    }
+}
+
+
