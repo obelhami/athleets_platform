@@ -2,10 +2,10 @@ import { prisma } from '../lib/prisma.js';
 
 const VALID_MARKETS = ['WINTER_MARKET', 'SUMMER_MARKET'];
 
-/*
-	* Helper: Checks whether roster changes / invites are currently allowed for a tournament.
-	* Allowed either during DRAFT/REGISTRATION OR while a transfer market window is open.
-*/
+/**
+ * Helper: Checks whether roster changes / invites are currently allowed for a tournament.
+ * Allowed either during DRAFT/REGISTRATION OR while a transfer market window is open.
+ */
 function isRosterWindowOpen(tournament) {
 	if (['DRAFT', 'REGISTRATION'].includes(tournament.status)) {
 		return { open: true, marketType: null };
@@ -20,15 +20,15 @@ function isRosterWindowOpen(tournament) {
 
 	return {
 		open: false,
-		reason: 'Roster changes are closed. Wait for the BDS to open the Market.',
+		reason: 'Roster changes are closed. Wait for the BDS to open the Winter or Summer Market.',
 	};
 }
 
-/*
-	* PATCH /api/tournaments/:tournamentId/market
-	* BDS opens (WINTER_MARKET / SUMMER_MARKET) or closes (null) the transfer market.
-	* Body: { marketType: "WINTER_MARKET" | "SUMMER_MARKET" | null, closesAt?: ISOString }
-*/
+/**
+ * PATCH /api/tournaments/:tournamentId/market
+ * BDS opens (WINTER_MARKET / SUMMER_MARKET) or closes (null) the transfer market.
+ * Body: { marketType: "WINTER_MARKET" | "SUMMER_MARKET" | null, closesAt?: ISOString }
+ */
 export async function updateTournamentMarket(req, res) {
 	try {
 		const { tournamentId } = req.params;
@@ -104,11 +104,11 @@ export async function updateTournamentMarket(req, res) {
 	}
 }
 
-/*
-	* POST /api/tournaments/:tournamentId/teams/:teamId/invites
-	* Captain sends an invitation to a campus player (free agent or on another team during market).
-	* Body: { userId?: string, intraLogin?: string }
-*/
+/**
+ * POST /api/tournaments/:tournamentId/teams/:teamId/invites
+ * Captain sends an invitation to a campus player (free agent or on another team during market).
+ * Body: { userId?: string, intraLogin?: string }
+ */
 export async function sendTeamInvite(req, res) {
 	try {
 		const { tournamentId, teamId } = req.params;
@@ -216,10 +216,10 @@ export async function sendTeamInvite(req, res) {
 	}
 }
 
-/*
-	* GET /api/tournaments/invites/me
-	* Player views all their pending invitations across tournaments.
-*/
+/**
+ * GET /api/tournaments/invites/me
+ * Player views all their pending invitations across tournaments.
+ */
 export async function getMyInvites(req, res) {
 	try {
 		const invites = await prisma.teamInvite.findMany({
@@ -248,10 +248,10 @@ export async function getMyInvites(req, res) {
 }
 
 /**
-	* POST /api/tournaments/invites/:inviteId/respond
-	* Player accepts or declines an invitation.
-	* Body: { action: "ACCEPT" | "DECLINE" }
-*/
+ * POST /api/tournaments/invites/:inviteId/respond
+ * Player accepts or declines an invitation.
+ * Body: { action: "ACCEPT" | "DECLINE" }
+ */
 export async function respondToInvite(req, res) {
 	try {
 		const { inviteId } = req.params;
