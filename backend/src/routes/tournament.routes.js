@@ -8,7 +8,7 @@ import {
 import {
 	getTeamRoster,
 	removeTeamMember,
-} from '../controllers/teamRoster.controller.js';
+} from '../controllers/team.roster.controller.js';
 import {
 	updateTournamentMarket,
 	sendTeamInvite,

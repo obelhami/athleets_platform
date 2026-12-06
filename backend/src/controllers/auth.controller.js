@@ -5,16 +5,14 @@ import jwt from 'jsonwebtoken';
 import { createHash } from 'crypto';
 import { sendPasswordResetEmail } from '../services/emailService.js';
 
-
-
-
 export async function signupFunction(req, res) {
   try {
 	// 1. Get the data sent from your frontend form
-	const { firstName, lastName, campus, email, phone } = req.body;
+	const { firstName, lastName, campus, email, phoneNumber } = req.body;
 
 	// 2. Check if any field is empty
-	if (!firstName || !lastName || !campus || !email || !phone) {
+    console.log('Received signup data:', { firstName, lastName, campus, email, phoneNumber });
+	if (!firstName || !lastName || !campus || !email || !phoneNumber) {
 		return res.status(400).json({ message: 'All fields are required' });
 	}
 
@@ -27,7 +25,7 @@ export async function signupFunction(req, res) {
 			firstName: firstName,
 			lastName: lastName,
 			campus: campus,
-			phoneNumber: phone
+			phoneNumber: phoneNumber
 		},
 	});
 
