@@ -31,6 +31,15 @@ export async function createGroup(req, res) {
             });
         }
 
+        if (
+            req.user.role === 'BDS' &&
+            (tournament.bdsId !== req.user.id || tournament.campus !== req.user.campus)
+        ) {
+            return res.status(403).json({
+                message: 'You are not allowed to manage groups for this tournament.',
+            });
+        }
+
         // 4. Create group
         const group = await prisma.group.create({
             data: {
@@ -75,16 +84,34 @@ export async function addTeamToGroup(req, res) {
             });
         }
 
-        // 2. Find the group
+        // 2. Find the group and its tournament
         const group = await prisma.group.findUnique({
             where: {
                 id: groupId,
+            },
+            include: {
+                tournament: {
+                    select: {
+                        id: true,
+                        bdsId: true,
+                        campus: true,
+                    },
+                },
             },
         });
 
         if (!group) {
             return res.status(404).json({
                 message: 'Group not found.',
+            });
+        }
+
+        if (
+            req.user.role === 'BDS' &&
+            (group.tournament.bdsId !== req.user.id || group.tournament.campus !== req.user.campus)
+        ) {
+            return res.status(403).json({
+                message: 'You are not allowed to manage teams in this tournament group.',
             });
         }
 

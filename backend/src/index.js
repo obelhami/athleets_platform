@@ -11,6 +11,8 @@ import tournamentRoutes from './routes/tournament.routes.js';
 const app = express();
 const port = process.env.PORT || 5001;
 
+app.set('trust proxy', 1);
+
 app.use(
 	cors({
 		origin: process.env.FRONTEND_URL || 'http://localhost:5173',

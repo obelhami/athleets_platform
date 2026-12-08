@@ -2,8 +2,34 @@ import { prisma } from '../lib/prisma.js';
 import crypto from 'node:crypto';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
-import { createHash } from 'crypto';
 import { sendPasswordResetEmail } from '../services/emailService.js';
+import { verifyRefreshToken } from '../utils/jwt.js';
+import {
+	clearAuthCookies,
+	setAccessTokenCookie,
+	setAuthCookies,
+	setRefreshTokenCookie,
+} from '../utils/authCookies.js';
+import {
+	getRefreshTokenRotationStatus,
+	isRefreshTokenRevoked,
+	recordRefreshTokenRotation,
+	revokeRefreshToken,
+} from '../utils/refreshTokenStore.js';
+
+const AUTH_USER_SELECT = {
+	id: true,
+	email: true,
+	firstName: true,
+	lastName: true,
+	role: true,
+	status: true,
+	campus: true,
+	phoneNumber: true,
+	intraId: true,
+	intraLogin: true,
+	avatarUrl: true,
+};
 
 export async function signupFunction(req, res) {
   try {
@@ -42,102 +68,306 @@ export async function signupFunction(req, res) {
 
 export async function login(req, res) {
     try {
-        // 1. Extract credentials
-        const { email, password } = req.body;
+        // 1. Extract and validate credentials
+        const { email, password } = req.body || {};
 
-        // 2. Validate request
-        if (!email || !password) {
+        if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
             return res.status(400).json({
                 message: 'Email and password are required.',
             });
         }
 
-        // 3. Find user in database
-const normalizedEmail = email.trim().toLowerCase();
+        // 2. Find user in database
+        const normalizedEmail = email.trim().toLowerCase();
+        const user = await prisma.user.findUnique({
+            where: { email: normalizedEmail },
+        });
 
-const user = await prisma.user.findUnique({
-    where: { email: normalizedEmail },
-});
-
-console.log('Submitted email:', normalizedEmail);
-console.log('User found:', !!user);
-
-        // 4. Check if user exists
-        if (!user) {
-			return res.status(401).json({
-				message: 'Invalid email or password.',
+        // 3. Check user exists and has a passwordHash
+        if (!user || !user.passwordHash) {
+            return res.status(401).json({
+                message: 'Invalid email or password.',
             });
         }
-		
-		console.log("here ---->>>>>>>>>>");
-        // 5. Check password
-        const isPasswordValid = await bcrypt.compare(
-            password,
-            user.passwordHash
-        );
 
+        // 4. Verify password
+        const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
         if (!isPasswordValid) {
             return res.status(401).json({
                 message: 'Invalid email or password.',
             });
         }
 
-        // 6. Check account status
+        // 5. Check account status
         if (user.status !== 'ACTIVE') {
             return res.status(403).json({
                 message: 'Your account is not active.',
             });
         }
 
-        // 7. Generate access token
-        const accessToken = jwt.sign(
-            {
-                role: user.role,
-            },
-            process.env.JWT_ACCESS_SECRET,
-            {
-                subject: user.id,
-                expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '60m',
-                issuer: 'athleets-api',
-                audience: 'athleets-client',
-            }
-        );
+        // 6. Issue access and refresh tokens in HTTP-only cookies
+        setAuthCookies(res, user, req);
 
-        // 8. Generate refresh token
-        const refreshToken = crypto.randomBytes(64).toString('hex');
-
-        // 9. Hash refresh token
-        const refreshTokenHash = createHash('sha256')
-            .update(refreshToken)
-            .digest('hex');
-
-        // 10. Calculate refresh token expiration
-        const refreshTokenExpiresAt = new Date();
-
-        refreshTokenExpiresAt.setDate(
-            refreshTokenExpiresAt.getDate() + 7
-        );
-
-        // TODO: Persist refreshTokenHash and refreshTokenExpiresAt
-        // in your AuthToken table before returning the tokens.
-
-        // 11. Return response
+        // 7. Return safe user info without exposing tokens
         return res.status(200).json({
             message: 'Login successful.',
-            accessToken,
-            refreshToken,
             user: {
                 id: user.id,
                 email: user.email,
+                firstName: user.firstName,
+                lastName: user.lastName,
                 role: user.role,
+                status: user.status,
+                campus: user.campus,
+                phoneNumber: user.phoneNumber,
+                intraId: user.intraId,
+                intraLogin: user.intraLogin,
+                avatarUrl: user.avatarUrl,
             },
         });
-
     } catch (error) {
         console.error('Login error:', error);
 
         return res.status(500).json({
             message: 'Internal server error.',
+        });
+    }
+}
+
+export async function refreshSession(req, res) {
+    try {
+        const refreshToken = req.cookies?.refresh_token;
+
+        if (!refreshToken) {
+            return res.status(401).json({
+                message: 'Authentication required.',
+            });
+        }
+
+        let payload;
+        try {
+            payload = verifyRefreshToken(refreshToken);
+        } catch {
+            clearAuthCookies(res, req);
+            return res.status(401).json({
+                message: 'Invalid or expired refresh token.',
+            });
+        }
+
+        const tokenExpiresAtMs = typeof payload.exp === 'number' ? payload.exp * 1000 : undefined;
+
+        if (isRefreshTokenRevoked(payload.jti, payload.fid)) {
+            clearAuthCookies(res, req);
+            return res.status(401).json({
+                message: 'Refresh token has been revoked.',
+            });
+        }
+
+        const rotationStatus = getRefreshTokenRotationStatus(payload.jti);
+        if (rotationStatus) {
+            if (!rotationStatus.withinGrace) {
+                revokeRefreshToken({
+                    jti: payload.jti,
+                    familyId: payload.fid || rotationStatus.familyId,
+                    expiresAtMs: tokenExpiresAtMs || rotationStatus.expiresAtMs,
+                });
+                clearAuthCookies(res, req);
+                return res.status(401).json({
+                    message: 'Refresh token reuse detected. Please sign in again.',
+                });
+            }
+
+            const graceUser = await prisma.user.findUnique({
+                where: { id: payload.sub },
+                select: AUTH_USER_SELECT,
+            });
+
+            if (!graceUser || graceUser.status !== 'ACTIVE') {
+                revokeRefreshToken({
+                    jti: payload.jti,
+                    familyId: payload.fid || rotationStatus.familyId,
+                    expiresAtMs: tokenExpiresAtMs,
+                });
+                clearAuthCookies(res, req);
+                return res.status(graceUser ? 403 : 401).json({
+                    message: 'Account inactive or not found.',
+                });
+            }
+
+            setAccessTokenCookie(res, rotationStatus.newAccessToken, req);
+            setRefreshTokenCookie(res, rotationStatus.newRefreshToken, req);
+
+            return res.status(200).json({
+                message: 'Session refreshed.',
+                user: graceUser,
+            });
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { id: payload.sub },
+            select: AUTH_USER_SELECT,
+        });
+
+        if (!user || user.status !== 'ACTIVE') {
+            revokeRefreshToken({
+                jti: payload.jti,
+                familyId: payload.fid,
+                expiresAtMs: tokenExpiresAtMs,
+            });
+            clearAuthCookies(res, req);
+            return res.status(user ? 403 : 401).json({
+                message: 'Account inactive or not found.',
+            });
+        }
+
+        const issued = setAuthCookies(res, user, req, { familyId: payload.fid });
+        recordRefreshTokenRotation(payload.jti, {
+            familyId: issued.familyId,
+            newAccessToken: issued.accessToken,
+            newRefreshToken: issued.refreshToken,
+            expiresAtMs: Math.max(tokenExpiresAtMs || 0, issued.expiresAtMs),
+        });
+
+        return res.status(200).json({
+            message: 'Session refreshed.',
+            user,
+        });
+    } catch (error) {
+        console.error('Refresh session error:', error);
+        return res.status(500).json({
+            message: 'Internal server error.',
+        });
+    }
+}
+
+export async function logout(req, res) {
+    try {
+        const refreshToken = req.cookies?.refresh_token;
+        if (refreshToken) {
+            try {
+                const payload = verifyRefreshToken(refreshToken);
+                revokeRefreshToken({
+                    jti: payload.jti,
+                    familyId: payload.fid,
+                    expiresAtMs: typeof payload.exp === 'number' ? payload.exp * 1000 : undefined,
+                });
+            } catch {
+                // Token already invalid or expired; proceed with clearing cookies
+            }
+        }
+
+        clearAuthCookies(res, req);
+
+        return res.status(200).json({
+            message: 'Logged out successfully.',
+        });
+    } catch (error) {
+        console.error('Logout error:', error);
+
+        return res.status(500).json({
+            message: 'Internal server error.',
+        });
+    }
+}
+
+function hashInvitationToken(token) {
+    return crypto
+        .createHash('sha256')
+        .update(token)
+        .digest('hex');
+}
+
+async function resolveValidInvitation(token) {
+    const tokenHash = hashInvitationToken(token);
+    const now = new Date();
+
+    const pendingBDS = await prisma.bDSTemp.findUnique({
+        where: {
+            invitationTokenHash: tokenHash,
+        },
+        select: {
+            id: true,
+            email: true,
+            firstName: true,
+            lastName: true,
+            campus: true,
+            phoneNumber: true,
+            invitationUsedAt: true,
+            invitationExpiresAt: true,
+        },
+    });
+
+    if (!pendingBDS) {
+        return { errorStatus: 400, errorMessage: 'Invalid or expired invitation link.' };
+    }
+
+    if (pendingBDS.invitationUsedAt !== null) {
+        return {
+            errorStatus: 400,
+            errorMessage: 'This invitation link has already been used. Please sign in or contact the administrator.',
+        };
+    }
+
+    if (!pendingBDS.invitationExpiresAt || pendingBDS.invitationExpiresAt <= now) {
+        return {
+            errorStatus: 400,
+            errorMessage: 'This invitation link has expired. Please contact the platform administrator.',
+        };
+    }
+
+    const existingUser = await prisma.user.findUnique({
+        where: {
+            email: pendingBDS.email,
+        },
+        select: { id: true },
+    });
+
+    if (existingUser) {
+        return {
+            errorStatus: 409,
+            errorMessage: 'An account already exists for this email.',
+        };
+    }
+
+    return { pendingBDS, tokenHash, now };
+}
+
+export async function validateInvitationToken(req, res) {
+    try {
+        const { token } = req.query;
+
+        if (!token || typeof token !== 'string' || !token.trim()) {
+            return res.status(400).json({
+                valid: false,
+                message: 'Missing invitation token.',
+            });
+        }
+
+        const resolution = await resolveValidInvitation(token.trim());
+        if (resolution.errorMessage) {
+            return res.status(resolution.errorStatus).json({
+                valid: false,
+                message: resolution.errorMessage,
+            });
+        }
+
+        const { pendingBDS } = resolution;
+
+        return res.status(200).json({
+            valid: true,
+            invitation: {
+                firstName: pendingBDS.firstName,
+                lastName: pendingBDS.lastName,
+                email: pendingBDS.email,
+                campus: pendingBDS.campus,
+                expiresAt: pendingBDS.invitationExpiresAt,
+            },
+        });
+    } catch (error) {
+        console.error('Validate invitation error:', error);
+        return res.status(500).json({
+            valid: false,
+            message: 'Unable to validate invitation link right now.',
         });
     }
 }
@@ -161,9 +391,22 @@ export async function setPassword(req, res) {
             });
         }
 
+        const normalizedToken = token.trim();
+        if (!normalizedToken) {
+            return res.status(400).json({
+                message: 'Invalid or expired invitation link.',
+            });
+        }
+
         if (password.length < 8) {
             return res.status(400).json({
                 message: 'Password must contain at least 8 characters.',
+            });
+        }
+
+        if (password.length > 72) {
+            return res.status(400).json({
+                message: 'Password must not exceed 72 characters.',
             });
         }
 
@@ -173,45 +416,15 @@ export async function setPassword(req, res) {
             });
         }
 
-        // 2. Hash the received invitation token
-        const tokenHash = crypto
-            .createHash('sha256')
-            .update(token)
-            .digest('hex');
-
-        const now = new Date();
-
-        // 3. Find the pending BDS invitation
-        const pendingBDS = await prisma.bDSTemp.findUnique({
-            where: {
-                invitationTokenHash: tokenHash,
-            },
-        });
-
-        // 4. Validate invitation
-        if (
-            !pendingBDS ||
-            pendingBDS.invitationUsedAt !== null ||
-            !pendingBDS.invitationExpiresAt ||
-            pendingBDS.invitationExpiresAt <= now
-        ) {
-            return res.status(400).json({
-                message: 'Invalid or expired invitation link.',
+        // 2-5. Resolve and validate invitation safely
+        const resolution = await resolveValidInvitation(normalizedToken);
+        if (resolution.errorMessage) {
+            return res.status(resolution.errorStatus).json({
+                message: resolution.errorMessage,
             });
         }
 
-        // 5. Check if an account already exists
-        const existingUser = await prisma.user.findUnique({
-            where: {
-                email: pendingBDS.email,
-            },
-        });
-
-        if (existingUser) {
-            return res.status(409).json({
-                message: 'An account already exists for this email.',
-            });
-        }
+        const { pendingBDS, tokenHash, now } = resolution;
 
         // 6. Hash the password
         const passwordHash = await bcrypt.hash(password, 12);
