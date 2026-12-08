@@ -1,28 +1,87 @@
 import { prisma } from '../lib/prisma.js';
 
-const VALID_FORMATS = ['LIGA', 'GROUPS_BRACKETS', 'LIGA_BRACKETS'];
+const VALID_FORMATS = ['LIGA', 'GROUPS'];
 const VALID_DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
 const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
+function parseIntegerField(value, fieldName, { min = 0, max = Number.MAX_SAFE_INTEGER, defaultValue } = {}) {
+    if (value === undefined || value === null || value === '') {
+        if (defaultValue !== undefined) {
+            return { value: defaultValue };
+        }
+        return { error: `${fieldName} is required.` };
+    }
+
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+        const rangeText = max < Number.MAX_SAFE_INTEGER
+            ? `between ${min} and ${max}`
+            : `at least ${min}`;
+        return { error: `${fieldName} must be an integer ${rangeText}.` };
+    }
+
+    return { value: parsed };
+}
+
+/**
+ * GET /api/tournaments
+ * Lists tournaments scoped by the authenticated user's role.
+ */
+export async function getTournaments(req, res) {
+    try {
+        let where = {};
+
+        if (req.user.role === 'BDS') {
+            where = req.user.campus
+                ? { OR: [{ bdsId: req.user.id }, { campus: req.user.campus }] }
+                : { bdsId: req.user.id };
+        } else if (req.user.role === 'PLAYER') {
+            if (!req.user.campus) {
+                return res.status(200).json({ tournaments: [] });
+            }
+            where = {
+                campus: req.user.campus,
+                status: { in: ['REGISTRATION', 'ONGOING', 'COMPLETED'] },
+            };
+        }
+
+        const tournaments = await prisma.tournament.findMany({
+            where,
+            orderBy: { createdAt: 'desc' },
+            include: {
+                bds: {
+                    select: {
+                        id: true,
+                        firstName: true,
+                        lastName: true,
+                        email: true,
+                        campus: true,
+                    },
+                },
+                _count: {
+                    select: {
+                        teams: true,
+                        matches: true,
+                    },
+                },
+            },
+        });
+
+        return res.status(200).json({ tournaments });
+    } catch (error) {
+        console.error('Get tournaments error:', error);
+        return res.status(500).json({
+            message: 'Failed to fetch tournaments.',
+        });
+    }
+}
+
 /**
  * POST /api/tournaments
- * BDS creates a new tournament scoped to their own campus.
+ * SUPER_USER or BDS creates a new tournament.
  */
 export async function createTournament(req, res) {
     try {
-        const {
-            name,
-            format,
-            teamCount,
-            minPlayersPerTeam = 5,
-            maxPlayersPerTeam = 10,
-            leagueLegs = 1,
-            groupCount = null,
-            qualifiersCount = null,
-            bracketLegs = null,
-            startDate
-        } = req.body;
-
         // 1. Check authenticated user
         if (!req.user || !req.user.id) {
             return res.status(401).json({
@@ -37,46 +96,163 @@ export async function createTournament(req, res) {
             });
         }
 
-        // 3. Validate required fields
-        if (!name || !format || !teamCount || !startDate) {
+        // 3. Validate JSON body exists
+        if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
             return res.status(400).json({
-                message: "Missing required tournament fields.",
+                message: "Tournament data is required in JSON format.",
             });
         }
 
-        if (!VALID_FORMATS.includes(format)) {
+        const {
+            name,
+            campus,
+            format,
+            teamCount,
+            minPlayersPerTeam,
+            maxPlayersPerTeam,
+            leagueLegs,
+            groupCount,
+            qualifiersCount,
+            bracketLegs,
+            startDate,
+        } = req.body;
+
+        // 3. Validate name, campus, format, startDate
+        const trimmedName = typeof name === 'string' ? name.trim() : '';
+        if (!trimmedName || trimmedName.length < 2) {
+            return res.status(400).json({
+                message: "Tournament name is required (at least 2 characters).",
+            });
+        }
+
+        const resolvedCampus = req.user.role === 'BDS'
+            ? (req.user.campus || '').trim()
+            : (typeof campus === 'string' && campus.trim() ? campus.trim() : (req.user.campus || '').trim());
+
+        if (!resolvedCampus) {
+            return res.status(400).json({
+                message: "Tournament campus is required.",
+            });
+        }
+
+        if (!format || !VALID_FORMATS.includes(format)) {
             return res.status(400).json({
                 message: `format must be one of: ${VALID_FORMATS.join(", ")}`,
             });
         }
 
-        // 4. Create tournament
+        if (!startDate) {
+            return res.status(400).json({
+                message: "startDate is required.",
+            });
+        }
+
+        const parsedStartDate = new Date(startDate);
+        if (Number.isNaN(parsedStartDate.getTime())) {
+            return res.status(400).json({
+                message: "startDate must be a valid date.",
+            });
+        }
+
+        // 4. Validate integer parameters safely
+        const teamCountResult = parseIntegerField(teamCount, 'teamCount', { min: 2, max: 128 });
+        if (teamCountResult.error) {
+            return res.status(400).json({ message: teamCountResult.error });
+        }
+
+        const minPlayersResult = parseIntegerField(minPlayersPerTeam, 'minPlayersPerTeam', { min: 1, max: 30, defaultValue: 5 });
+        if (minPlayersResult.error) {
+            return res.status(400).json({ message: minPlayersResult.error });
+        }
+
+        const maxPlayersResult = parseIntegerField(maxPlayersPerTeam, 'maxPlayersPerTeam', {
+            min: minPlayersResult.value,
+            max: 50,
+            defaultValue: Math.max(10, minPlayersResult.value),
+        });
+        if (maxPlayersResult.error) {
+            return res.status(400).json({ message: maxPlayersResult.error });
+        }
+
+        const leagueLegsResult = parseIntegerField(leagueLegs, 'leagueLegs', { min: 1, max: 2, defaultValue: 1 });
+        if (leagueLegsResult.error) {
+            return res.status(400).json({ message: leagueLegsResult.error });
+        }
+
+        const bracketLegsResult = parseIntegerField(bracketLegs, 'bracketLegs', { min: 1, max: 2, defaultValue: 1 });
+        if (bracketLegsResult.error) {
+            return res.status(400).json({ message: bracketLegsResult.error });
+        }
+
+        let resolvedGroupCount = null;
+        let resolvedQualifiersCount = 0;
+
+        if (format === 'GROUPS') {
+            const groupCountResult = parseIntegerField(groupCount, 'groupCount', {
+                min: 2,
+                max: teamCountResult.value,
+            });
+            if (groupCountResult.error) {
+                return res.status(400).json({ message: groupCountResult.error });
+            }
+
+            const qualifiersResult = parseIntegerField(qualifiersCount, 'qualifiersCount', {
+                min: 1,
+                max: teamCountResult.value,
+            });
+            if (qualifiersResult.error) {
+                return res.status(400).json({ message: qualifiersResult.error });
+            }
+
+            resolvedGroupCount = groupCountResult.value;
+            resolvedQualifiersCount = qualifiersResult.value;
+        } else if (qualifiersCount !== undefined && qualifiersCount !== null && qualifiersCount !== '') {
+            const qualifiersResult = parseIntegerField(qualifiersCount, 'qualifiersCount', {
+                min: 0,
+                max: teamCountResult.value,
+                defaultValue: 0,
+            });
+            if (qualifiersResult.error) {
+                return res.status(400).json({ message: qualifiersResult.error });
+            }
+            resolvedQualifiersCount = qualifiersResult.value;
+        }
+
+        // 5. Create tournament
         const tournament = await prisma.tournament.create({
             data: {
-                name,
-                campus: req.user.campus,
+                name: trimmedName,
+                campus: resolvedCampus,
                 format,
-                status: "DRAFT",
-
-                teamCount: Number(teamCount),
-                minPlayersPerTeam: Number(minPlayersPerTeam),
-                maxPlayersPerTeam: Number(maxPlayersPerTeam),
-
-                leagueLegs: Number(leagueLegs),
-                groupCount: groupCount === null ? null : Number(groupCount),
-                qualifiersCount: qualifiersCount === null
-                    ? null
-                    : Number(qualifiersCount),
-                bracketLegs: bracketLegs === null
-                    ? null
-                    : Number(bracketLegs),
-
-                startDate: new Date(startDate),
-
-                // Connect existing authenticated user
+                status: "REGISTRATION",
+                teamCount: teamCountResult.value,
+                minPlayersPerTeam: minPlayersResult.value,
+                maxPlayersPerTeam: maxPlayersResult.value,
+                leagueLegs: leagueLegsResult.value,
+                groupCount: resolvedGroupCount,
+                qualifiersCount: resolvedQualifiersCount,
+                bracketLegs: bracketLegsResult.value,
+                startDate: parsedStartDate,
                 bds: {
                     connect: {
                         id: req.user.id,
+                    },
+                },
+            },
+            include: {
+                bds: {
+                    select: {
+                        id: true,
+                        firstName: true,
+                        lastName: true,
+                        email: true,
+                        campus: true,
+                    },
+                },
+                _count: {
+                    select: {
+                        teams: true,
+                        matches: true,
                     },
                 },
             },
@@ -92,7 +268,6 @@ export async function createTournament(req, res) {
 
         return res.status(500).json({
             message: "Failed to create tournament.",
-            error: error.message,
         });
     }
 }
@@ -125,7 +300,7 @@ export async function createTournamentTeam(req, res) {
 			return res.status(403).json({ message: 'You can only manage tournaments in your campus' });
 		}
 
-		if (!['DRAFT', 'REGISTRATION'].includes(tournament.status)) {
+		if (!['REGISTRATION'].includes(tournament.status)) {
 			return res.status(400).json({ message: 'Cannot add teams once the tournament has started' });
 		}
 
@@ -240,7 +415,7 @@ export async function assignTeamCaptain(req, res) {
 			return res.status(403).json({ message: 'You can only manage tournaments in your campus' });
 		}
 
-		if (!['DRAFT', 'REGISTRATION'].includes(tournament.status)) {
+		if (![ 'REGISTRATION'].includes(tournament.status)) {
 			return res.status(400).json({ message: 'Cannot change captain once the tournament is ongoing' });
 		}
 

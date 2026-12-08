@@ -7,7 +7,7 @@ const VALID_MARKETS = ['WINTER_MARKET', 'SUMMER_MARKET'];
  * Allowed either during DRAFT/REGISTRATION OR while a transfer market window is open.
  */
 function isRosterWindowOpen(tournament) {
-	if (['DRAFT', 'REGISTRATION'].includes(tournament.status)) {
+	if ([ 'REGISTRATION'].includes(tournament.status)) {
 		return { open: true, marketType: null };
 	}
 

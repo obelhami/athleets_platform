@@ -1,0 +1,111 @@
+export const ROLES = {
+  SUPER_USER: 'SUPER_USER',
+  BDS: 'BDS',
+  PLAYER: 'PLAYER',
+};
+
+export const ROLE_LABELS = {
+  [ROLES.SUPER_USER]: 'Super User',
+  [ROLES.BDS]: 'BDS Admin',
+  [ROLES.PLAYER]: 'Player',
+};
+
+export function canAccessAdmin(role) {
+  return role === ROLES.SUPER_USER;
+}
+
+export function canManageBDSRequests(role) {
+  return role === ROLES.SUPER_USER;
+}
+
+export function isTournamentOrganizer(role) {
+  return role === ROLES.SUPER_USER || role === ROLES.BDS;
+}
+
+export function canCreateTournaments(role) {
+  return isTournamentOrganizer(role);
+}
+
+export function canCreateTeams(role) {
+  return isTournamentOrganizer(role);
+}
+
+export function canCreateGroups(role) {
+  return isTournamentOrganizer(role);
+}
+
+export function canAssignCaptain(role) {
+  return isTournamentOrganizer(role);
+}
+
+export function canManageTournamentConfig(role) {
+  return isTournamentOrganizer(role);
+}
+
+export function canViewPlayerInvites(role) {
+  return role === ROLES.PLAYER;
+}
+
+export function isTeamCaptainForUser(team, user) {
+  if (!team || !user || user.role !== ROLES.PLAYER) return false;
+  return (team.members || []).some(
+    (member) =>
+      member.role === 'CAPTAIN' &&
+      (member.user?.id === user.id || member.userId === user.id)
+  );
+}
+
+export function findCaptainTeamForUser(teams, user) {
+  if (!Array.isArray(teams) || !user || user.role !== ROLES.PLAYER) return null;
+  return teams.find((team) => isTeamCaptainForUser(team, user)) || null;
+}
+
+export function canCaptainManageTeamPlayers(user, team) {
+  return isTeamCaptainForUser(team, user);
+}
+
+export function getRoleLabel(role) {
+  return ROLE_LABELS[role] || role || 'User';
+}
+
+export function getDashboardNavItems(role) {
+  const items = [
+    {
+      id: 'overview',
+      label: 'Overview',
+      to: '/dashboard',
+      end: true,
+      roles: [ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER],
+    },
+    {
+      id: 'bds-requests',
+      label: 'BDS Requests',
+      to: '/dashboard/bds-requests',
+      end: false,
+      roles: [ROLES.SUPER_USER],
+    },
+    {
+      id: 'bds-accounts',
+      label: 'BDS Accounts',
+      to: '/dashboard/bds-accounts',
+      end: false,
+      roles: [ROLES.SUPER_USER],
+    },
+    {
+      id: 'tournaments',
+      label: 'Tournaments',
+      to: '/dashboard/tournaments',
+      end: false,
+      roles: [ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER],
+    },
+    {
+      id: 'invites',
+      label: 'Team Invites',
+      to: '/dashboard/invites',
+      end: false,
+      roles: [ROLES.PLAYER],
+    },
+  ];
+
+  return items.filter((item) => item.roles.includes(role));
+}

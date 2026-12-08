@@ -1,0 +1,81 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Home } from './pages/Home';
+import { Login } from './pages/Login';
+import { Signup } from './pages/Signup';
+import { SetPassword } from './pages/SetPassword';
+import { ProtectedRoute } from './components/ProtectedRoute';
+import { DashboardLayout } from './components/DashboardLayout';
+import { Overview } from './pages/dashboard/Overview';
+import { BDSRequests } from './pages/dashboard/BDSRequests';
+import { BDSAccounts } from './pages/dashboard/BDSAccounts';
+import { Tournaments } from './pages/dashboard/Tournaments';
+import { TournamentDetail } from './pages/dashboard/TournamentDetail';
+import { Invites } from './pages/dashboard/Invites';
+import { ROLES } from './utils/permissions';
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        {/* Public routes */}
+        <Route path="/" element={<Home />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/signup" element={<Signup />} />
+        <Route path="/activate-account" element={<SetPassword />} />
+        <Route path="/set-password" element={<SetPassword />} />
+
+        {/* Private role-protected dashboard routes */}
+        <Route element={<ProtectedRoute />}>
+          <Route path="/dashboard" element={<DashboardLayout />}>
+            <Route index element={<Overview />} />
+            <Route
+              path="bds-requests"
+              element={
+                <ProtectedRoute allowedRoles={[ROLES.SUPER_USER]}>
+                  <BDSRequests />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="bds-accounts"
+              element={
+                <ProtectedRoute allowedRoles={[ROLES.SUPER_USER]}>
+                  <BDSAccounts />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="tournaments"
+              element={
+                <ProtectedRoute allowedRoles={[ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER]}>
+                  <Tournaments />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="tournaments/:tournamentId"
+              element={
+                <ProtectedRoute allowedRoles={[ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER]}>
+                  <TournamentDetail />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="invites"
+              element={
+                <ProtectedRoute allowedRoles={[ROLES.PLAYER]}>
+                  <Invites />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Route>
+        </Route>
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+export default App;

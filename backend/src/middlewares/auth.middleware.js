@@ -13,42 +13,12 @@ export async function authenticate(req, res, next) {
         if (!token) {
             return res.status(401).json({
                 message: 'Authentication required.',
+                code: 'AUTH_REQUIRED',
             });
         }
 
         const payload = verifyAccessToken(token);
 
-        // BDS authentication
-        if (payload.role === 'BDS') {
-            console.log('Payload:', payload.sub); // Debugging line to check the payload
-            const bds = await prisma.user.findUnique({
-                where: { id: payload.sub },
-                select: {
-                    id: true,
-                    email: true,
-                    firstName: true,
-                    lastName: true,
-                    phoneNumber: true,
-                    campus: true,
-                    status: true,
-                },
-            });
-
-            if (!bds || bds.status !== 'ACTIVE') {
-                return res.status(403).json({
-                    message: 'Account inactive or not found.',
-                });
-            }
-
-            req.user = {
-                ...bds,
-                role: 'BDS',
-            };
-
-            return next();
-        }
-
-        // Regular user authentication
         const user = await prisma.user.findUnique({
             where: { id: payload.sub },
             select: {
@@ -58,6 +28,7 @@ export async function authenticate(req, res, next) {
                 lastName: true,
                 role: true,
                 status: true,
+                phoneNumber: true,
                 intraId: true,
                 intraLogin: true,
                 avatarUrl: true,
@@ -72,19 +43,25 @@ export async function authenticate(req, res, next) {
         }
 
         req.user = user;
-        next();
-
+        return next();
     } catch (error) {
-        console.error('Authentication error:', error);
+        if (error?.name === 'TokenExpiredError') {
+            return res.status(401).json({
+                message: 'Access token expired.',
+                code: 'TOKEN_EXPIRED',
+            });
+        }
+
+        console.error('Authentication error:', error?.message || error);
         return res.status(401).json({
             message: 'Invalid or expired token.',
+            code: 'INVALID_TOKEN',
         });
     }
 }
 
 export function authorize(...allowedRoles) {
     return (req, res, next) => {
-
         if (!req.user) {
             return res.status(401).json({
                 message: 'Authentication required.',
@@ -97,6 +74,6 @@ export function authorize(...allowedRoles) {
             });
         }
 
-        next();
+        return next();
     };
 }

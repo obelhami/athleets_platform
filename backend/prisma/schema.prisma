@@ -36,7 +36,6 @@ enum TournamentFormat {
 }
 
 enum TournamentStatus {
-  DRAFT
   ONGOING
   COMPLETED
   CANCELLED
@@ -139,10 +138,10 @@ model User {
 
 model Tournament {
   id     String           @id @default(uuid())
-  name   String
+  name   String           @unique
   campus String
   format TournamentFormat
-  status TournamentStatus @default(DRAFT)
+  status TournamentStatus @default(REGISTRATION)
 
   teamCount         Int
   minPlayersPerTeam Int  @default(5)

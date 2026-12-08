@@ -23,7 +23,7 @@ async function verifyCaptainAndTournament(tournamentId, teamId, captainUserId) {
 		return { error: { status: 404, message: 'Tournament not found.' } };
 	}
 
-	if (!['DRAFT', 'REGISTRATION'].includes(tournament.status)) {
+	if (![ 'REGISTRATION'].includes(tournament.status)) {
 		return {
 			error: {
 				status: 400,
