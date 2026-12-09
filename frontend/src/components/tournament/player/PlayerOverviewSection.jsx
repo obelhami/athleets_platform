@@ -1,5 +1,6 @@
 import { Button } from '../../Button';
 import { formatCompetitionDate, getStatusBadgeStyle } from '../../../utils/tournamentTheme';
+import { GroupStandingsSection } from '../GroupStandingsSection';
 import { LeagueStandingsCard } from '../LeagueStandingsCard';
 import { PlayerAvatar, TeamCrest } from '../TournamentVisuals';
 
@@ -9,9 +10,14 @@ export function PlayerOverviewSection({
   myTeam,
   isCaptainOfMyTeam,
   teams,
+  groups = [],
   matches = [],
   loadingTeams = false,
   teamsError = '',
+  loadingGroups = false,
+  groupsError = '',
+  loadingMatches = false,
+  matchesError = '',
   onRetry,
   pendingInvites,
   respondingInviteId,
@@ -381,6 +387,25 @@ export function PlayerOverviewSection({
           error={teamsError}
           onRetry={onRetry}
           myTeamId={myTeam?.id || ''}
+          onSelectTeam={onInspectTeam}
+        />
+      )}
+
+      {/* Group Standings (Always visible for GROUPS — read-only independent table per group) */}
+      {!isLeague && (
+        <GroupStandingsSection
+          tournament={tournament}
+          theme={theme}
+          groups={groups}
+          teams={teams}
+          matches={matches}
+          myTeamId={myTeam?.id || ''}
+          loadingGroups={loadingGroups}
+          groupsError={groupsError}
+          onRetryGroups={onRetry}
+          loadingMatches={loadingMatches}
+          matchesError={matchesError}
+          onRetryMatches={onRetry}
           onSelectTeam={onInspectTeam}
         />
       )}

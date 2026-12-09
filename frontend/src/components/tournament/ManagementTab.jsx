@@ -71,6 +71,7 @@ export function ManagementTab({
   assignGroupError,
   assignGroupSuccess,
   onAssignTeamToGroup,
+  onRequestRemoveTeamFromGroup,
   // Assign Captain
   captainTeamId,
   setCaptainTeamId,
@@ -719,6 +720,58 @@ export function ManagementTab({
                 {assigningGroupTeam ? 'Assigning...' : 'Add Club to Group'}
               </Button>
             </form>
+
+            {onRequestRemoveTeamFromGroup && groups.some((g) => (g.teams || []).length > 0) && (
+              <div className="mt-5 space-y-3 border-t border-slate-100 pt-4">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
+                  Current Group Assignments
+                </p>
+                <div className="space-y-2.5">
+                  {groups.map((group) => {
+                    const assigned = (group.teams || [])
+                      .map((gt) => {
+                        const live = teams.find((t) => t.id === gt.id);
+                        return live ? { ...gt, ...live } : gt;
+                      })
+                      .filter((team) => team.groupId === undefined || team.groupId === group.id);
+                    if (assigned.length === 0) return null;
+
+                    return (
+                      <div
+                        key={group.id}
+                        className="rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+                      >
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-[#213448]">{group.name}</span>
+                          <span className="rounded-full bg-[#EAE0CF]/70 px-2 py-0.5 text-[10px] font-bold text-[#213448]">
+                            {assigned.length} {assigned.length === 1 ? 'club' : 'clubs'}
+                          </span>
+                        </div>
+                        <div className="space-y-1.5">
+                          {assigned.map((team) => (
+                            <div
+                              key={team.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-3 py-2"
+                            >
+                              <span className="truncate text-xs font-bold text-[#213448]">
+                                {team.name}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => onRequestRemoveTeamFromGroup(group, team)}
+                                className="inline-flex min-h-[28px] shrink-0 items-center rounded-md border border-[#94B4C1] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#213448] transition hover:border-[#213448] hover:bg-[#EAE0CF]/45"
+                              >
+                                Remove from Group
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </section>
         </div>
       )}

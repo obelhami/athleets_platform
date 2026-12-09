@@ -1,3 +1,4 @@
 .env
+*postman/
 node_modules/
 **/src/generated/

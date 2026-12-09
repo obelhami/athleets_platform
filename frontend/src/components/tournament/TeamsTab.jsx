@@ -1,7 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Button } from '../Button';
 import { Input } from '../Input';
-import { canAssignCaptain, canCreateTeams, isTeamCaptainForUser } from '../../utils/permissions';
+import {
+  canAssignCaptain,
+  canCreateGroups,
+  canCreateTeams,
+  isTeamCaptainForUser,
+} from '../../utils/permissions';
 import { PlayerAvatar, TeamCrest } from './TournamentVisuals';
 import { PlayerSelect } from './selectors/PlayerSelect';
 
@@ -34,12 +39,14 @@ export function TeamsTab({
   onCreateTeam,
   onViewTeamRoster,
   onOpenAssignCaptainModal,
+  onRequestRemoveTeamFromGroup,
   onManageOwnCaptainTeam,
   onOpenPlayer,
 }) {
   const isLeague = tournament.format === 'LIGA';
   const showCreateTeam = canCreateTeams(user.role);
   const showAssignCaptain = canAssignCaptain(user.role);
+  const showGroupActions = canCreateGroups(user.role);
   const [showCreatePanel, setShowCreatePanel] = useState(teams.length === 0);
   const [showInitialCaptainPicker, setShowInitialCaptainPicker] = useState(false);
 
@@ -252,7 +259,9 @@ export function TeamsTab({
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
           {teams.map((team) => {
             const captain = getTeamCaptainMember(team);
-            const groupLabel = isLeague ? null : resolveGroupName(team.groupId);
+            const groupLabel = isLeague
+              ? null
+              : team.group?.name || resolveGroupName(team.groupId);
             const members = team.members || [];
             const rosterCount = team.rosterCount ?? members.length;
             const maxPlayers = team.maxPlayersPerTeam || tournament.maxPlayersPerTeam || 10;
@@ -438,6 +447,22 @@ export function TeamsTab({
                         onClick={() => onOpenAssignCaptainModal(team)}
                       >
                         {captain ? 'Change Captain' : 'Assign Captain'}
+                      </Button>
+                    )}
+
+                    {showGroupActions && !isLeague && team.groupId && onRequestRemoveTeamFromGroup && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="border-[#94B4C1] text-[#213448] hover:bg-[#EAE0CF]/40 min-[380px]:!w-auto min-[380px]:flex-1"
+                        onClick={() =>
+                          onRequestRemoveTeamFromGroup(
+                            { id: team.groupId, name: groupLabel || 'Group' },
+                            team
+                          )
+                        }
+                      >
+                        Remove from Group
                       </Button>
                     )}
 

@@ -291,6 +291,15 @@ export async function addTeamToGroup(groupId, teamId) {
   });
 }
 
+export async function removeTeamFromGroup(groupId, teamId) {
+  return request(
+    `/api/groups/${encodeURIComponent(groupId)}/teams/${encodeURIComponent(teamId)}`,
+    {
+      method: 'DELETE',
+    }
+  );
+}
+
 export async function createMatch(payload) {
   return request('/api/matches', {
     method: 'POST',

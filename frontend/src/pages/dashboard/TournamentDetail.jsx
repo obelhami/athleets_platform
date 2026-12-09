@@ -14,6 +14,7 @@ import {
   getTournamentPlayers,
   getTournamentTeams,
   getTournaments,
+  removeTeamFromGroup,
   removeTeamMember,
   scheduleMatch,
   sendTeamInvite,
@@ -35,6 +36,7 @@ import { MatchesTab } from '../../components/tournament/MatchesTab';
 import { ManagementTab } from '../../components/tournament/ManagementTab';
 import { PlayerProfileModal } from '../../components/tournament/TournamentVisuals';
 import { AssignCaptainModal } from '../../components/tournament/selectors/AssignCaptainModal';
+import { ConfirmRemoveFromGroupModal } from '../../components/tournament/ConfirmRemoveFromGroupModal';
 import { PlayerTournamentView } from '../../components/tournament/player/PlayerTournamentView';
 
 const KNOWN_TEAMS_STORAGE_PREFIX = 'athleets_known_teams:';
@@ -183,6 +185,9 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
   const [assigningGroupTeam, setAssigningGroupTeam] = useState(false);
   const [assignGroupError, setAssignGroupError] = useState('');
   const [assignGroupSuccess, setAssignGroupSuccess] = useState('');
+  const [removeGroupTarget, setRemoveGroupTarget] = useState(null);
+  const [removingGroupTeam, setRemovingGroupTeam] = useState(false);
+  const [removeGroupModalError, setRemoveGroupModalError] = useState('');
 
   // Players / Captain roster state (human-readable 42 Intra Login — no UUID inputs!)
   const [selectedTeamId, setSelectedTeamId] = useState('');
@@ -363,6 +368,9 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     setGroupFormSuccess('');
     setAssignGroupError('');
     setAssignGroupSuccess('');
+    setRemoveGroupTarget(null);
+    setRemovingGroupTeam(false);
+    setRemoveGroupModalError('');
     setCaptainError('');
     setCaptainSuccess('');
     setInviteError('');
@@ -697,6 +705,50 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
       setAssignGroupError(err.message);
     } finally {
       setAssigningGroupTeam(false);
+    }
+  }
+
+  function openRemoveFromGroupModal(group, team) {
+    if (!team?.id) return;
+    const resolvedGroupId = group?.id || team.groupId;
+    if (!resolvedGroupId) return;
+    const resolvedGroupName =
+      group?.name || team.group?.name || resolveGroupName(resolvedGroupId) || 'Group';
+    setRemoveGroupModalError('');
+    setRemoveGroupTarget({
+      groupId: resolvedGroupId,
+      groupName: resolvedGroupName,
+      team,
+    });
+  }
+
+  async function handleConfirmRemoveTeamFromGroup() {
+    if (!removeGroupTarget?.groupId || !removeGroupTarget?.team?.id || removingGroupTeam) return;
+
+    setRemoveGroupModalError('');
+    setAssignGroupError('');
+    setAssignGroupSuccess('');
+    setRemovingGroupTeam(true);
+
+    try {
+      const { groupId, groupName: targetGroupName, team } = removeGroupTarget;
+      const data = await removeTeamFromGroup(groupId, team.id);
+      if (assignTeamId === team.id) {
+        setAssignTeamId('');
+      }
+      const successMessage =
+        data?.message ||
+        `${team.name} removed from ${targetGroupName}. The club remains registered in the tournament.`;
+      setAssignGroupSuccess(successMessage);
+      setGlobalToast(successMessage);
+      setRemoveGroupTarget(null);
+      await Promise.all([reloadGroupsFromApi(), reloadTeamsFromApi(), reloadPlayersFromApi()]);
+    } catch (err) {
+      const message = err.message || 'Failed to remove club from group.';
+      setRemoveGroupModalError(message);
+      setAssignGroupError(message);
+    } finally {
+      setRemovingGroupTeam(false);
     }
   }
 
@@ -1057,6 +1109,12 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
           teams={teams}
           groups={groups}
           matches={matches}
+          loadingGroups={loadingGroups}
+          groupsError={groupsError}
+          onRetryGroups={reloadGroupsFromApi}
+          loadingMatches={loadingMatches}
+          matchesError={matchesError}
+          onRetryMatches={reloadMatchesFromApi}
           isOrganizer={isOrganizer}
           captainTeam={captainTeam}
           onSelectTab={setActiveTab}
@@ -1097,6 +1155,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
             setActiveTab('players');
           }}
           onOpenAssignCaptainModal={(team) => setCaptainModalTeam(team)}
+          onRequestRemoveTeamFromGroup={openRemoveFromGroupModal}
           onManageOwnCaptainTeam={() => {
             setActiveTab('management');
           }}
@@ -1131,6 +1190,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
           assignGroupError={assignGroupError}
           assignGroupSuccess={assignGroupSuccess}
           onAssignTeamToGroup={handleAssignTeamToGroup}
+          onRequestRemoveTeamFromGroup={openRemoveFromGroupModal}
           onViewTeamRoster={(teamId) => {
             setSelectedTeamId(teamId);
             setActiveTab('players');
@@ -1232,6 +1292,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
           assignGroupError={assignGroupError}
           assignGroupSuccess={assignGroupSuccess}
           onAssignTeamToGroup={handleAssignTeamToGroup}
+          onRequestRemoveTeamFromGroup={openRemoveFromGroupModal}
           captainTeamId={captainTeamId}
           setCaptainTeamId={setCaptainTeamId}
           captainCandidateId={captainCandidateId}
@@ -1269,6 +1330,20 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
           onOpenPlayer={setActivePlayerEntry}
         />
       )}
+
+      <ConfirmRemoveFromGroupModal
+        open={Boolean(removeGroupTarget)}
+        target={removeGroupTarget}
+        removing={removingGroupTeam}
+        error={removeGroupModalError}
+        onConfirm={handleConfirmRemoveTeamFromGroup}
+        onCancel={() => {
+          if (!removingGroupTeam) {
+            setRemoveGroupModalError('');
+            setRemoveGroupTarget(null);
+          }
+        }}
+      />
 
       <AssignCaptainModal
         open={Boolean(captainModalTeam)}

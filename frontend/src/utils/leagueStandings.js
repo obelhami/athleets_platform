@@ -1,23 +1,33 @@
 /**
- * Computes official League leaderboard rows from all real teams in the League
- * and real FINISHED match records returned by the backend.
+ * Shared standings calculation for League (LIGA) and Group-stage (GROUPS) tables.
  *
- * - Always includes every team belonging to the League (even before matches are played).
+ * - Always includes every real team belonging to the division/group (even before matches are played).
  * - Before any match is FINISHED, every team starts with legitimate initial values
  *   (0 played, 0 wins, 0 draws, 0 losses, 0 GF, 0 GA, 0 GD, 0 points).
+ * - Uses standard football scoring: Win = 3 points, Draw = 1 point, Loss = 0 points.
+ * - Counts strictly FINISHED matches with numeric scores; SCHEDULED, UNSCHEDULED, LIVE, and
+ *   CANCELLED matches are never counted.
  * - Never fabricates match results or statistics.
- * - Recalculates automatically once real FINISHED matches exist.
+ * - Tie-breaker / ordering when finished matches exist:
+ *   Points (desc) -> Goal Difference (desc) -> Goals For (desc) -> Team Name (asc).
  */
-export function computeLeagueStandings(teams = [], matches = []) {
-  const finishedMatches = (matches || []).filter(
-    (m) =>
-      m &&
-      m.status === 'FINISHED' &&
-      m.homeTeamId &&
-      m.awayTeamId &&
-      Number.isFinite(Number(m.homeScore)) &&
-      Number.isFinite(Number(m.awayScore))
+export function isCompletedScoredMatch(match) {
+  return Boolean(
+    match &&
+      match.status === 'FINISHED' &&
+      match.homeTeamId &&
+      match.awayTeamId &&
+      Number.isFinite(Number(match.homeScore)) &&
+      Number.isFinite(Number(match.awayScore))
   );
+}
+
+export function computeStandings(
+  teams = [],
+  matches = [],
+  { includeMatchTeamsAsFallback = true } = {}
+) {
+  const finishedMatches = (matches || []).filter(isCompletedScoredMatch);
 
   const rowsByTeamId = new Map();
   let insertionOrder = 0;
@@ -53,35 +63,47 @@ export function computeLeagueStandings(teams = [], matches = []) {
   }
 
   for (const match of finishedMatches) {
-    const home = ensureRow(match.homeTeamId, match.homeTeam);
-    const away = ensureRow(match.awayTeamId, match.awayTeam);
+    const home = includeMatchTeamsAsFallback
+      ? ensureRow(match.homeTeamId, match.homeTeam)
+      : rowsByTeamId.get(match.homeTeamId);
+    const away = includeMatchTeamsAsFallback
+      ? ensureRow(match.awayTeamId, match.awayTeam)
+      : rowsByTeamId.get(match.awayTeamId);
+
     const hs = Number(match.homeScore);
     const as = Number(match.awayScore);
 
-    home.played += 1;
-    away.played += 1;
-    home.goalsFor += hs;
-    home.goalsAgainst += as;
-    away.goalsFor += as;
-    away.goalsAgainst += hs;
-
-    if (hs > as) {
-      home.won += 1;
-      home.points += 3;
-      away.lost += 1;
-    } else if (hs < as) {
-      away.won += 1;
-      away.points += 3;
-      home.lost += 1;
-    } else {
-      home.drawn += 1;
-      away.drawn += 1;
-      home.points += 1;
-      away.points += 1;
+    if (home) {
+      home.played += 1;
+      home.goalsFor += hs;
+      home.goalsAgainst += as;
+      if (hs > as) {
+        home.won += 1;
+        home.points += 3;
+      } else if (hs < as) {
+        home.lost += 1;
+      } else {
+        home.drawn += 1;
+        home.points += 1;
+      }
+      home.goalDifference = home.goalsFor - home.goalsAgainst;
     }
 
-    home.goalDifference = home.goalsFor - home.goalsAgainst;
-    away.goalDifference = away.goalsFor - away.goalsAgainst;
+    if (away) {
+      away.played += 1;
+      away.goalsFor += as;
+      away.goalsAgainst += hs;
+      if (as > hs) {
+        away.won += 1;
+        away.points += 3;
+      } else if (as < hs) {
+        away.lost += 1;
+      } else {
+        away.drawn += 1;
+        away.points += 1;
+      }
+      away.goalDifference = away.goalsFor - away.goalsAgainst;
+    }
   }
 
   const rows = Array.from(rowsByTeamId.values());
@@ -97,4 +119,43 @@ export function computeLeagueStandings(teams = [], matches = []) {
     if (b.goalsFor !== a.goalsFor) return b.goalsFor - a.goalsFor;
     return (a.team?.name || '').localeCompare(b.team?.name || '');
   });
+}
+
+/**
+ * Computes official League leaderboard rows from all real teams in the League
+ * and real FINISHED match records returned by the backend.
+ */
+export function computeLeagueStandings(teams = [], matches = []) {
+  return computeStandings(teams, matches, { includeMatchTeamsAsFallback: true });
+}
+
+/**
+ * Resolves the real teams currently belonging to a specific group without mixing groups.
+ */
+export function resolveGroupTeams(group, teams = []) {
+  if (!group?.id) return [];
+  const hasTeamsList = Array.isArray(teams) && teams.length > 0;
+  if (hasTeamsList) {
+    return teams.filter((team) => team?.groupId === group.id);
+  }
+  return Array.isArray(group.teams) ? group.teams : [];
+}
+
+/**
+ * Filters matches strictly to GROUP-stage matches belonging to the target group.
+ */
+export function filterGroupMatches(groupId, matches = []) {
+  if (!groupId || !Array.isArray(matches)) return [];
+  return matches.filter(
+    (match) => match && match.groupId === groupId && (!match.stage || match.stage === 'GROUP')
+  );
+}
+
+/**
+ * Computes independent standings strictly for one group and its own GROUP-stage matches.
+ */
+export function computeGroupStandings(group, teams = [], matches = []) {
+  const groupTeams = resolveGroupTeams(group, teams);
+  const groupMatches = filterGroupMatches(group?.id, matches);
+  return computeStandings(groupTeams, groupMatches, { includeMatchTeamsAsFallback: false });
 }

@@ -35,6 +35,7 @@ export function GroupsTab({
   assignGroupError,
   assignGroupSuccess,
   onAssignTeamToGroup,
+  onRequestRemoveTeamFromGroup,
   onViewTeamRoster,
   onOpenPlayer,
 }) {
@@ -199,7 +200,7 @@ export function GroupsTab({
             </h3>
           </div>
           <p className="text-xs text-[#547792]">
-            Standings metrics will appear once match results APIs are enabled.
+            View live group standings on the Overview tab.
           </p>
         </div>
 
@@ -236,10 +237,12 @@ export function GroupsTab({
         ) : (
           <div className="grid gap-5 md:grid-cols-2">
             {groups.map((group) => {
-              const assignedTeams = (group.teams || []).map((gt) => {
-                const live = teams.find((t) => t.id === gt.id);
-                return live ? { ...gt, ...live } : gt;
-              });
+              const assignedTeams = (group.teams || [])
+                .map((gt) => {
+                  const live = teams.find((t) => t.id === gt.id);
+                  return live ? { ...gt, ...live } : gt;
+                })
+                .filter((team) => team.groupId === undefined || team.groupId === group.id);
 
               return (
                 <section
@@ -317,7 +320,7 @@ export function GroupsTab({
                                   </div>
                                 </div>
 
-                                <div className="flex shrink-0 items-center gap-2">
+                                <div className="flex shrink-0 flex-wrap items-center gap-2">
                                   <span
                                     className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
                                       isReady
@@ -327,6 +330,16 @@ export function GroupsTab({
                                   >
                                     {count}/{maxPlayers}
                                   </span>
+                                  {showGroupActions && onRequestRemoveTeamFromGroup && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onRequestRemoveTeamFromGroup(group, team)}
+                                      aria-label={`Remove ${team.name} from ${group.name}`}
+                                      className="inline-flex min-h-[28px] items-center rounded-lg border border-[#94B4C1] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#213448] transition hover:border-[#213448] hover:bg-[#EAE0CF]/50"
+                                    >
+                                      Remove from Group
+                                    </button>
+                                  )}
                                 </div>
                               </div>
 
@@ -387,9 +400,16 @@ export function GroupsTab({
       {/* Unassigned Clubs Pool */}
       {unassignedTeams.length > 0 && (
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-          <h4 className="text-sm font-extrabold text-[#213448]">
-            Awaiting Group Draw ({unassignedTeams.length})
-          </h4>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-extrabold text-[#213448]">
+              Awaiting Group Draw ({unassignedTeams.length})
+            </h4>
+            {showGroupActions && (
+              <p className="text-xs text-[#547792]">
+                Available for assignment to any group above.
+              </p>
+            )}
+          </div>
           <div className="mt-3 flex flex-wrap gap-2">
             {unassignedTeams.map((team) => (
               <button

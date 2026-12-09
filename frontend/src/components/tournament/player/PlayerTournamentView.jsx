@@ -691,9 +691,14 @@ export function PlayerTournamentView({ tournamentId, user }) {
           myTeam={myTeam}
           isCaptainOfMyTeam={isCaptainOfMyTeam}
           teams={teams}
+          groups={groups}
           matches={matches}
           loadingTeams={loadingTeams}
           teamsError={teamsError}
+          loadingGroups={loadingGroups}
+          groupsError={groupsError}
+          loadingMatches={loadingMatches}
+          matchesError={matchesError}
           onRetry={loadCompetitionData}
           pendingInvites={pendingInvites}
           respondingInviteId={respondingInviteId}
