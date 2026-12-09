@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import {
   addTeamToGroup,
+  addTeamMember,
   assignTeamCaptain,
   createGroup,
   createMatch,
@@ -37,6 +38,7 @@ import { ManagementTab } from '../../components/tournament/ManagementTab';
 import { PlayerProfileModal } from '../../components/tournament/TournamentVisuals';
 import { AssignCaptainModal } from '../../components/tournament/selectors/AssignCaptainModal';
 import { ConfirmRemoveFromGroupModal } from '../../components/tournament/ConfirmRemoveFromGroupModal';
+import { TournamentStatisticsPanel } from '../../components/tournament/TournamentStatisticsPanel';
 import { PlayerTournamentView } from '../../components/tournament/player/PlayerTournamentView';
 
 const KNOWN_TEAMS_STORAGE_PREFIX = 'athleets_known_teams:';
@@ -752,6 +754,27 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     }
   }
 
+  async function handleAddMember(teamId, memberUserId) {
+    if (!teamId || !memberUserId) return;
+    setRosterActionError('');
+    setRosterActionSuccess('');
+    try {
+      const data = await addTeamMember(tournamentId, teamId, memberUserId);
+      if (data?.team) {
+        upsertTeamRecord({
+          ...data.team,
+          rosterCount: data.rosterCount ?? data.team.members?.length ?? 0,
+        });
+      } else {
+        await refreshSingleTeam(teamId);
+      }
+      await Promise.all([reloadTeamsFromApi(), reloadPlayersFromApi(), loadEligiblePlayers()]);
+      setRosterActionSuccess(data?.message || 'Player added to team roster.');
+    } catch (err) {
+      setRosterActionError(err.message);
+    }
+  }
+
   async function handleSendInvite(event, targetCaptainTeamId) {
     event.preventDefault();
     if (sendingInvite || !targetCaptainTeamId) return;
@@ -1000,6 +1023,11 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         : null,
     });
 
+    list.push({
+      id: 'statistics',
+      label: 'Statistics',
+    });
+
     if (isOrganizer || captainTeam) {
       list.push({
         id: 'management',
@@ -1224,6 +1252,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
           rosterActionError={rosterActionError}
           rosterActionSuccess={rosterActionSuccess}
           onRemoveMember={handleRemoveMember}
+          onAddMember={handleAddMember}
           onOpenPlayer={setActivePlayerEntry}
           onGoToManagement={() => setActiveTab('management')}
           eligiblePlayers={eligiblePlayers}
@@ -1250,6 +1279,10 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
           onGenerateFixtures={handleGenerateFixtures}
           onSaveMatchSchedule={handleSaveMatchSchedule}
         />
+      )}
+
+      {activeTab === 'statistics' && (
+        <TournamentStatisticsPanel tournamentId={tournament.id} theme={theme} />
       )}
 
       {activeTab === 'management' && (

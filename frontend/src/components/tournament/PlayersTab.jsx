@@ -29,6 +29,7 @@ export function PlayersTab({
   rosterActionError,
   rosterActionSuccess,
   onRemoveMember,
+  onAddMember,
   onOpenPlayer,
   onGoToManagement,
   eligiblePlayers = [],
@@ -39,6 +40,8 @@ export function PlayersTab({
   const [searchQuery, setSearchQuery] = useState('');
   const [captainsOnly, setCaptainsOnly] = useState(false);
   const [eligibleSearch, setEligibleSearch] = useState('');
+  const [selectedEligibleId, setSelectedEligibleId] = useState('');
+  const [addingMember, setAddingMember] = useState(false);
 
   const isOrganizer = isTournamentOrganizer(user.role);
   const isLeague = tournament?.format === 'LIGA';
@@ -122,6 +125,13 @@ export function PlayersTab({
   }, [allPlayerEntries, selectedTeamId, captainsOnly, searchQuery]);
 
   const activeTeam = teams.find((t) => t.id === selectedTeamId) || null;
+  const teamAddCandidates = useMemo(() => {
+    if (!activeTeam) return [];
+    const memberIds = new Set(
+      (activeTeam.members || []).map((member) => member.user?.id || member.userId)
+    );
+    return (eligiblePlayers || []).filter((player) => !memberIds.has(player.id));
+  }, [activeTeam, eligiblePlayers]);
 
   return (
     <div className="space-y-6">
@@ -254,7 +264,8 @@ export function PlayersTab({
                     const fullName = p
                       ? `${p.firstName || ''} ${p.lastName || ''}`.trim() || p.intraLogin || 'Player'
                       : 'Player';
-                    const canRemove = entry.isCaptainOfThisTeam && entry.role !== 'CAPTAIN';
+                    const canRemove =
+                      isOrganizer || (entry.isCaptainOfThisTeam && entry.role !== 'CAPTAIN');
 
                     return (
                       <tr key={entry.key} className="align-middle transition hover:bg-slate-50/80">
@@ -310,7 +321,16 @@ export function PlayersTab({
                                 variant="outline"
                                 className="!w-auto border-red-200 text-red-700 hover:bg-red-50"
                                 loading={removingUserId === entry.userId}
-                                onClick={() => onRemoveMember(entry.teamId, entry.userId)}
+                                onClick={() => {
+                                  const name = fullName;
+                                  if (
+                                    window.confirm(
+                                      `Remove ${name} from ${entry.teamName}? This removes only the team membership.`
+                                    )
+                                  ) {
+                                    onRemoveMember(entry.teamId, entry.userId);
+                                  }
+                                }}
                               >
                                 Remove
                               </Button>
@@ -331,7 +351,8 @@ export function PlayersTab({
                 const fullName = p
                   ? `${p.firstName || ''} ${p.lastName || ''}`.trim() || p.intraLogin || 'Player'
                   : 'Player';
-                const canRemove = entry.isCaptainOfThisTeam && entry.role !== 'CAPTAIN';
+                const canRemove =
+                  isOrganizer || (entry.isCaptainOfThisTeam && entry.role !== 'CAPTAIN');
 
                 return (
                   <div
@@ -383,7 +404,15 @@ export function PlayersTab({
                             variant="outline"
                             className="!w-auto border-red-200 text-red-700 hover:bg-red-50"
                             loading={removingUserId === entry.userId}
-                            onClick={() => onRemoveMember(entry.teamId, entry.userId)}
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `Remove ${fullName} from ${entry.teamName}? This removes only the team membership.`
+                                )
+                              ) {
+                                onRemoveMember(entry.teamId, entry.userId);
+                              }
+                            }}
                           >
                             Remove
                           </Button>
@@ -397,6 +426,95 @@ export function PlayersTab({
           </>
         )}
       </div>
+
+      {activeTeam && (isOrganizer || captainTeam?.id === activeTeam.id) && (
+        <section className="rounded-2xl border border-[#94B4C1]/70 bg-white p-4 shadow-2xs sm:p-6">
+          <div className="border-b border-slate-100 pb-4">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
+              Add Player · {activeTeam.name}
+            </p>
+            <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">
+              Select an eligible platform player
+            </h3>
+          </div>
+          {loadingEligiblePlayers ? (
+            <p className="mt-4 text-xs font-semibold text-[#547792]">Loading eligible players...</p>
+          ) : eligiblePlayersError ? (
+            <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+              {eligiblePlayersError}
+            </div>
+          ) : teamAddCandidates.length === 0 ? (
+            <p className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center text-xs text-[#547792]">
+              No eligible players are available for this club.
+            </p>
+          ) : (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {teamAddCandidates.map((player) => {
+                const selected = selectedEligibleId === player.id;
+                const name =
+                  `${player.firstName || ''} ${player.lastName || ''}`.trim() ||
+                  player.intraLogin ||
+                  'Player';
+                return (
+                  <button
+                    type="button"
+                    key={player.id}
+                    onClick={() => setSelectedEligibleId(player.id)}
+                    className={`flex items-center gap-3 rounded-xl border p-3 text-left transition ${
+                      selected
+                        ? 'border-[#213448] bg-[#EAE0CF]/40 ring-2 ring-[#94B4C1]/40'
+                        : 'border-slate-200 bg-white hover:border-[#94B4C1]'
+                    }`}
+                  >
+                    <PlayerAvatar player={player} size="sm" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-bold text-[#213448]">{name}</span>
+                      <span className="block truncate font-mono text-xs text-[#547792]">
+                        {player.intraLogin ? `@${player.intraLogin}` : '42 player'}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {selectedEligibleId && (
+            <div className="mt-4 flex flex-col gap-3 rounded-xl border border-[#94B4C1] bg-[#EAE0CF]/30 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm font-bold text-[#213448]">
+                Confirm adding{' '}
+                {teamAddCandidates.find((player) => player.id === selectedEligibleId)
+                  ? `${teamAddCandidates.find((player) => player.id === selectedEligibleId).firstName || ''} ${teamAddCandidates.find((player) => player.id === selectedEligibleId).lastName || ''}`.trim()
+                  : 'selected player'}{' '}
+                to {activeTeam.name}?
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="!w-auto"
+                  onClick={() => setSelectedEligibleId('')}
+                  disabled={addingMember}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  className="!w-auto"
+                  loading={addingMember}
+                  onClick={async () => {
+                    setAddingMember(true);
+                    await onAddMember(activeTeam.id, selectedEligibleId);
+                    setSelectedEligibleId('');
+                    setAddingMember(false);
+                  }}
+                >
+                  Confirm & Add
+                </Button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Captain Own-Team Recruitment Card (ZERO UUID inputs — human-readable 42 Intra Login only!) */}
       {captainTeam && (

@@ -7,6 +7,7 @@ export function Invites() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [respondingId, setRespondingId] = useState(null);
+  const [success, setSuccess] = useState('');
 
   async function loadInvites() {
     setError('');
@@ -27,9 +28,11 @@ export function Invites() {
 
   async function handleInviteAction(inviteId, action) {
     setError('');
+    setSuccess('');
     setRespondingId(inviteId);
     try {
-      await respondToInvite(inviteId, action);
+      const data = await respondToInvite(inviteId, action);
+      setSuccess(data?.message || (action === 'ACCEPT' ? 'Invitation accepted.' : 'Invitation declined.'));
       await loadInvites();
     } catch (err) {
       setError(err.message);
@@ -64,6 +67,14 @@ export function Invites() {
           {error}
         </div>
       )}
+      {success && (
+        <div
+          role="status"
+          className="mb-4 rounded-lg border border-[#94B4C1] bg-[#EAE0CF]/40 px-4 py-3 text-sm text-[#213448]"
+        >
+          {success}
+        </div>
+      )}
 
       {loading ? (
         <p className="text-sm text-[#547792]">Loading invitations...</p>
@@ -85,6 +96,22 @@ export function Invites() {
                 <p className="break-words text-xs text-[#547792]">
                   Tournament: {invite.tournament?.name || 'Tournament'} · Status:{' '}
                   {invite.status}
+                </p>
+                {invite.team?.logoUrl && (
+                  <p className="mt-1 truncate text-xs text-[#547792]">
+                    Team crest available
+                  </p>
+                )}
+                <p className="mt-1 text-xs text-[#547792]">
+                  Invited by:{' '}
+                  {invite.invitedBy
+                    ? `${invite.invitedBy.firstName || ''} ${invite.invitedBy.lastName || ''}`.trim() ||
+                      invite.invitedBy.intraLogin ||
+                      'Team manager'
+                    : 'Team manager'}
+                  {invite.createdAt
+                    ? ` · ${new Date(invite.createdAt).toLocaleDateString()}`
+                    : ''}
                 </p>
               </div>
               {invite.status === 'PENDING' && (

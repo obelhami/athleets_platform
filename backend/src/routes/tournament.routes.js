@@ -12,6 +12,7 @@ import {
 } from '../controllers/tournament.controller.js';
 import {
 	getTeamRoster,
+	addTeamMember,
 	removeTeamMember,
 } from '../controllers/team.roster.controller.js';
 import {
@@ -19,9 +20,14 @@ import {
 	sendTeamInvite,
 	getMyInvites,
 	respondToInvite,
+	cancelTeamInvite,
+	getTeamInvites,
 } from '../controllers/market.controller.js';
 import { getEligiblePlayers } from '../controllers/eligiblePlayers.controller.js';
-import { generateTournamentFixtures } from '../controllers/match.controller.js';
+import {
+	generateTournamentFixtures,
+	getTournamentStatistics,
+} from '../controllers/match.controller.js';
 
 const router = Router();
 
@@ -32,6 +38,7 @@ router.get('/:tournamentId/groups', authenticate, getTournamentGroups);
 router.get('/:tournamentId/teams', authenticate, getTournamentTeams);
 router.get('/:tournamentId/players', authenticate, getTournamentPlayers);
 router.get('/:tournamentId/matches', authenticate, getTournamentMatches);
+router.get('/:tournamentId/statistics', authenticate, getTournamentStatistics);
 router.post(
 	'/:tournamentId/matches/generate',
 	authenticate,
@@ -56,11 +63,39 @@ router.get(
 
 // Roster viewing & Captain invite/kick actions
 router.get('/:tournamentId/teams/:teamId/members', authenticate, getTeamRoster);
-router.post('/:tournamentId/teams/:teamId/invites', authenticate, authorize('PLAYER'), sendTeamInvite);
+router.post(
+	'/:tournamentId/teams/:teamId/members',
+	authenticate,
+	authorize('PLAYER', 'BDS', 'SUPER_USER'),
+	addTeamMember
+);
+router.get(
+	'/:tournamentId/teams/:teamId/eligible-players',
+	authenticate,
+	getEligiblePlayers
+);
+router.post(
+	'/:tournamentId/teams/:teamId/invites',
+	authenticate,
+	authorize('PLAYER', 'BDS', 'SUPER_USER'),
+	sendTeamInvite
+);
+router.get(
+	'/:tournamentId/teams/:teamId/invites',
+	authenticate,
+	authorize('PLAYER', 'BDS', 'SUPER_USER'),
+	getTeamInvites
+);
+router.patch(
+	'/invites/:inviteId/cancel',
+	authenticate,
+	authorize('PLAYER', 'BDS', 'SUPER_USER'),
+	cancelTeamInvite
+);
 router.delete(
 	'/:tournamentId/teams/:teamId/members/:memberUserId',
 	authenticate,
-	authorize('PLAYER'),
+	authorize('PLAYER', 'BDS', 'SUPER_USER'),
 	removeTeamMember
 );
 

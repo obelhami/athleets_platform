@@ -189,6 +189,19 @@ export async function respondToInvite(inviteId, action) {
   });
 }
 
+export async function getTeamInvites(tournamentId, teamId) {
+  return request(
+    `/api/tournaments/${encodeURIComponent(tournamentId)}/teams/${encodeURIComponent(teamId)}/invites`,
+    { method: 'GET' }
+  );
+}
+
+export async function cancelTeamInvite(inviteId) {
+  return request(`/api/tournaments/invites/${encodeURIComponent(inviteId)}/cancel`, {
+    method: 'PATCH',
+  });
+}
+
 export async function getTournaments() {
   return request('/api/tournaments', {
     method: 'GET',
@@ -251,6 +264,23 @@ export async function getTeamRoster(tournamentId, teamId) {
   );
 }
 
+export async function getTeamEligiblePlayers(tournamentId, teamId) {
+  return request(
+    `/api/tournaments/${encodeURIComponent(tournamentId)}/teams/${encodeURIComponent(teamId)}/eligible-players`,
+    { method: 'GET' }
+  );
+}
+
+export async function addTeamMember(tournamentId, teamId, payload) {
+  return request(
+    `/api/tournaments/${encodeURIComponent(tournamentId)}/teams/${encodeURIComponent(teamId)}/members`,
+    {
+      method: 'POST',
+      body: JSON.stringify(typeof payload === 'string' ? { userId: payload } : payload),
+    }
+  );
+}
+
 export async function sendTeamInvite(tournamentId, teamId, payload) {
   return request(
     `/api/tournaments/${encodeURIComponent(tournamentId)}/teams/${encodeURIComponent(teamId)}/invites`,
@@ -304,6 +334,47 @@ export async function createMatch(payload) {
   return request('/api/matches', {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+export async function getMatches(params = {}) {
+  const search = new URLSearchParams();
+  if (params.tournamentId) search.set('tournamentId', params.tournamentId);
+  if (params.status) search.set('status', params.status);
+  const query = search.toString();
+  return request(`/api/matches${query ? `?${query}` : ''}`, {
+    method: 'GET',
+  });
+}
+
+export async function getMatchById(matchId) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}`, {
+    method: 'GET',
+  });
+}
+
+export async function startMatch(matchId) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}/start`, {
+    method: 'PATCH',
+  });
+}
+
+export async function addMatchEvent(matchId, payload) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}/events`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function finishMatch(matchId) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}/finish`, {
+    method: 'PATCH',
+  });
+}
+
+export async function getTournamentStatistics(tournamentId) {
+  return request(`/api/tournaments/${encodeURIComponent(tournamentId)}/statistics`, {
+    method: 'GET',
   });
 }
 

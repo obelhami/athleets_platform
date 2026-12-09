@@ -12,7 +12,7 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  */
 export async function getEligiblePlayers(req, res) {
 	try {
-		const { tournamentId } = req.params;
+		const { tournamentId, teamId } = req.params;
 
 		if (!tournamentId || typeof tournamentId !== 'string' || !UUID_REGEX.test(tournamentId)) {
 			return res.status(400).json({
@@ -35,13 +35,46 @@ export async function getEligiblePlayers(req, res) {
 			});
 		}
 
+		if (teamId) {
+			const team = await prisma.team.findFirst({
+				where: { id: teamId, tournamentId: tournament.id },
+				select: { id: true },
+			});
+			if (!team) {
+				return res.status(404).json({
+					message: 'Team not found in this tournament.',
+				});
+			}
+		}
+
 		if (
 			req.user.role === 'BDS' &&
-			(tournament.bdsId !== req.user.id || tournament.campus !== req.user.campus)
+			tournament.bdsId !== req.user.id
 		) {
 			return res.status(403).json({
 				message: 'You are not allowed to view eligible players for this tournament.',
 			});
+		}
+
+		if (req.user.role === 'PLAYER') {
+			if (!teamId) {
+				return res.status(403).json({
+					message: 'Only a team captain can view eligible players for a team.',
+				});
+			}
+			const captainMembership = await prisma.teamMember.findFirst({
+				where: {
+					tournamentId: tournament.id,
+					teamId,
+					userId: req.user.id,
+					role: 'CAPTAIN',
+				},
+			});
+			if (!captainMembership) {
+				return res.status(403).json({
+					message: 'Only the designated captain can view eligible players for this team.',
+				});
+			}
 		}
 
 		const players = await prisma.user.findMany({

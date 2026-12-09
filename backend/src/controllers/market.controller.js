@@ -122,6 +122,13 @@ export async function sendTeamInvite(req, res) {
 		if (!tournament) {
 			return res.status(404).json({ message: 'Tournament not found.' });
 		}
+		const team = await prisma.team.findFirst({
+			where: { id: teamId, tournamentId },
+			select: { id: true, name: true },
+		});
+		if (!team) {
+			return res.status(404).json({ message: 'Team not found in this tournament.' });
+		}
 
 		// 1. Check if registration or transfer market is open
 		const windowState = isRosterWindowOpen(tournament);
@@ -130,11 +137,17 @@ export async function sendTeamInvite(req, res) {
 		}
 
 		// 2. Verify sender is the CAPTAIN of this team
-		const captainMember = await prisma.teamMember.findFirst({
-			where: { tournamentId, teamId, userId: req.user.id, role: 'CAPTAIN' },
-		});
-		if (!captainMember) {
-			return res.status(403).json({ message: 'Only the team captain can send invitations.' });
+		if (req.user.role === 'PLAYER') {
+			const captainMember = await prisma.teamMember.findFirst({
+				where: { tournamentId, teamId, userId: req.user.id, role: 'CAPTAIN' },
+			});
+			if (!captainMember) {
+				return res.status(403).json({ message: 'Only the team captain can send invitations.' });
+			}
+		} else if (req.user.role === 'BDS') {
+			if (tournament.bdsId !== req.user.id) {
+				return res.status(403).json({ message: 'You are not authorized to invite players in this tournament.' });
+			}
 		}
 
 		// 3. Check current team capacity
@@ -246,6 +259,80 @@ export async function getMyInvites(req, res) {
 		return res.status(500).json({ message: 'Internal server error' });
 	}
 }
+
+export async function getTeamInvites(req, res) {
+		try {
+			const { tournamentId, teamId } = req.params;
+			const tournament = await prisma.tournament.findUnique({ where: { id: tournamentId } });
+			if (!tournament) return res.status(404).json({ message: 'Tournament not found.' });
+
+			if (req.user.role === 'BDS' && tournament.bdsId !== req.user.id) {
+				return res.status(403).json({ message: 'You are not authorized to view invitations in this tournament.' });
+			}
+			if (req.user.role === 'PLAYER') {
+				const captain = await prisma.teamMember.findFirst({
+					where: { tournamentId, teamId, userId: req.user.id, role: 'CAPTAIN' },
+				});
+				if (!captain) {
+					return res.status(403).json({ message: 'Only the team captain can view this team invitation list.' });
+				}
+			}
+
+			const team = await prisma.team.findFirst({
+				where: { id: teamId, tournamentId },
+				select: { id: true },
+			});
+			if (!team) return res.status(404).json({ message: 'Team not found in this tournament.' });
+
+			const invites = await prisma.teamInvite.findMany({
+				where: { tournamentId, teamId },
+				orderBy: { createdAt: 'desc' },
+				include: {
+					user: { select: { id: true, firstName: true, lastName: true, intraLogin: true, avatarUrl: true } },
+					invitedBy: { select: { id: true, firstName: true, lastName: true, intraLogin: true } },
+				},
+			});
+			return res.status(200).json({ invites });
+		} catch (error) {
+			console.error('Get team invites error:', error);
+			return res.status(500).json({ message: 'Internal server error' });
+		}
+	}
+
+export async function cancelTeamInvite(req, res) {
+		try {
+			const { inviteId } = req.params;
+			const invite = await prisma.teamInvite.findUnique({
+				where: { id: inviteId },
+				include: { tournament: true, team: true },
+			});
+			if (!invite) return res.status(404).json({ message: 'Invitation not found.' });
+			if (invite.status !== 'PENDING') {
+				return res.status(400).json({ message: `Invitation is already ${invite.status}.` });
+			}
+
+			if (req.user.role === 'BDS' && invite.tournament.bdsId !== req.user.id) {
+				return res.status(403).json({ message: 'You are not authorized to cancel this invitation.' });
+			}
+			if (req.user.role === 'PLAYER') {
+				const captain = await prisma.teamMember.findFirst({
+					where: { tournamentId: invite.tournamentId, teamId: invite.teamId, userId: req.user.id, role: 'CAPTAIN' },
+				});
+				if (!captain) {
+					return res.status(403).json({ message: 'Only the team captain can cancel this invitation.' });
+				}
+			}
+
+			const cancelled = await prisma.teamInvite.update({
+				where: { id: inviteId },
+				data: { status: 'CANCELLED', respondedAt: new Date() },
+			});
+			return res.status(200).json({ message: 'Invitation cancelled.', invite: cancelled });
+		} catch (error) {
+			console.error('Cancel team invite error:', error);
+			return res.status(500).json({ message: 'Internal server error' });
+		}
+	}
 
 /**
  * POST /api/tournaments/invites/:inviteId/respond
