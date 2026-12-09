@@ -218,6 +218,30 @@ export async function assignTeamCaptain(tournamentId, teamId, userId) {
   );
 }
 
+export async function getTournamentGroups(tournamentId) {
+  return request(`/api/tournaments/${encodeURIComponent(tournamentId)}/groups`, {
+    method: 'GET',
+  });
+}
+
+export async function getTournamentTeams(tournamentId) {
+  return request(`/api/tournaments/${encodeURIComponent(tournamentId)}/teams`, {
+    method: 'GET',
+  });
+}
+
+export async function getTournamentPlayers(tournamentId) {
+  return request(`/api/tournaments/${encodeURIComponent(tournamentId)}/players`, {
+    method: 'GET',
+  });
+}
+
+export async function getTournamentMatches(tournamentId) {
+  return request(`/api/tournaments/${encodeURIComponent(tournamentId)}/matches`, {
+    method: 'GET',
+  });
+}
+
 export async function getTeamRoster(tournamentId, teamId) {
   return request(
     `/api/tournaments/${encodeURIComponent(tournamentId)}/teams/${encodeURIComponent(teamId)}/members`,
@@ -271,6 +295,20 @@ export async function createMatch(payload) {
   return request('/api/matches', {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+export async function generateTournamentFixtures(tournamentId, payload = {}) {
+  return request(`/api/tournaments/${encodeURIComponent(tournamentId)}/matches/generate`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function scheduleMatch(matchId, scheduledAt) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}/schedule`, {
+    method: 'PATCH',
+    body: JSON.stringify({ scheduledAt }),
   });
 }
 

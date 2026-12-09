@@ -9,6 +9,10 @@ export function PlayersTab({
   tournament,
   user,
   teams,
+  players = [],
+  loadingPlayers = false,
+  playersError = '',
+  onRetryPlayers,
   captainTeam,
   selectedTeamId,
   setSelectedTeamId,
@@ -37,6 +41,7 @@ export function PlayersTab({
   const [eligibleSearch, setEligibleSearch] = useState('');
 
   const isOrganizer = isTournamentOrganizer(user.role);
+  const isLeague = tournament?.format === 'LIGA';
 
   const filteredEligiblePlayers = useMemo(() => {
     const q = eligibleSearch.trim().toLowerCase();
@@ -49,9 +54,36 @@ export function PlayersTab({
   }, [eligiblePlayers, eligibleSearch]);
 
   const allPlayerEntries = useMemo(() => {
+    const teamById = new Map((teams || []).map((t) => [t.id, t]));
+
+    if (Array.isArray(players) && players.length > 0) {
+      return players.map((p) => {
+        const team = teamById.get(p.teamId) || null;
+        return {
+          key: `${p.teamId}:${p.memberId || p.id}`,
+          memberId: p.memberId,
+          userId: p.id,
+          role: p.role,
+          joinedAt: p.joinedAt,
+          teamId: p.teamId,
+          teamName: p.teamName || team?.name || 'Club',
+          groupName: isLeague ? null : (p.groupName || resolveGroupName(team?.groupId)),
+          user: {
+            id: p.id,
+            firstName: p.firstName,
+            lastName: p.lastName,
+            intraLogin: p.intraLogin,
+            avatarUrl: p.avatarUrl,
+            campus: p.campus,
+          },
+          isCaptainOfThisTeam: team ? isTeamCaptainForUser(team, user) : false,
+        };
+      });
+    }
+
     const entries = [];
     for (const team of teams) {
-      const groupName = resolveGroupName(team.groupId);
+      const groupName = isLeague ? null : resolveGroupName(team.groupId);
       for (const member of team.members || []) {
         entries.push({
           key: `${team.id}:${member.id || member.userId}`,
@@ -68,7 +100,7 @@ export function PlayersTab({
       }
     }
     return entries;
-  }, [teams, resolveGroupName, user]);
+  }, [players, teams, resolveGroupName, user, isLeague]);
 
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -149,6 +181,7 @@ export function PlayersTab({
               value={selectedTeamId}
               onChange={(teamId) => setSelectedTeamId(teamId)}
               resolveGroupName={resolveGroupName}
+              hideGroupLabels={isLeague}
               allowClear
               emptyMessage="No clubs loaded in this tournament yet."
             />
@@ -172,11 +205,34 @@ export function PlayersTab({
           </div>
         )}
 
-        {filteredEntries.length === 0 ? (
+        {loadingPlayers ? (
+          <div className="mt-5 flex items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-6 text-sm font-semibold text-[#547792]">
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#94B4C1] border-t-[#213448]" />
+            Loading tournament players...
+          </div>
+        ) : playersError ? (
+          <div
+            role="alert"
+            className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          >
+            <span>{playersError}</span>
+            {onRetryPlayers && (
+              <button
+                type="button"
+                onClick={onRetryPlayers}
+                className="text-xs font-bold underline hover:text-red-900"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        ) : filteredEntries.length === 0 ? (
           <div className="mt-5 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-[#547792]">
             {teams.length === 0
               ? 'No clubs loaded in this tournament yet. Open the Teams tab to view registered clubs.'
-              : 'No players match the current filter.'}
+              : allPlayerEntries.length === 0
+                ? 'No players are participating in this tournament yet.'
+                : 'No players match the current filter.'}
           </div>
         ) : (
           <>

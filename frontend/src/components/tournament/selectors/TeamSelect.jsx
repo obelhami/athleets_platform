@@ -15,6 +15,7 @@ export function TeamSelect({
   resolveGroupName = null,
   excludeTeamId = '',
   disableAssignedToGroup = false,
+  hideGroupLabels = false,
   loading = false,
   error = '',
   emptyMessage = 'No clubs available in this tournament yet.',
@@ -138,7 +139,8 @@ export function TeamSelect({
                 <div className="min-w-0">
                   <p className="truncate text-sm font-bold text-[#213448]">{selectedTeam.name}</p>
                   <p className="truncate text-[11px] text-[#547792]">
-                    {selectedTeam.groupName || 'Unassigned Group'} · {selectedTeam.count} player
+                    {hideGroupLabels ? '' : `${selectedTeam.groupName || 'Unassigned Group'} · `}
+                    {selectedTeam.count} player
                     {selectedTeam.count === 1 ? '' : 's'}
                   </p>
                 </div>
@@ -219,11 +221,11 @@ export function TeamSelect({
                             <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#213448] text-[10px] font-bold text-[#EAE0CF]">
                               &#10003;
                             </span>
-                          ) : (
+                          ) : !hideGroupLabels ? (
                             <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-[#547792]">
                               {team.groupName || 'Unassigned'}
                             </span>
-                          )}
+                          ) : null}
                         </div>
                       </button>
                     );

@@ -24,6 +24,8 @@ const MATCH_STAGES = [
   'FINAL',
 ];
 
+const LEAGUE_MATCH_STAGES = ['LIGA', 'PLAYOFF', 'FINAL'];
+
 function getTeamCaptainMember(team) {
   return (team?.members || []).find((m) => m.role === 'CAPTAIN') || null;
 }
@@ -56,6 +58,8 @@ export function ManagementTab({
   groupName,
   setGroupName,
   creatingGroup,
+  generatingMissingGroups = false,
+  onGenerateMissingGroups,
   groupFormError,
   groupFormSuccess,
   onCreateGroup,
@@ -110,9 +114,15 @@ export function ManagementTab({
   const [confirmingCaptain, setConfirmingCaptain] = useState(false);
   const [showInitialCaptainPicker, setShowInitialCaptainPicker] = useState(false);
 
+  const isLeague = tournament?.format === 'LIGA';
+  const stageOptions = isLeague ? LEAGUE_MATCH_STAGES : MATCH_STAGES;
+  const targetGroupCount = Number(tournament?.groupCount) || 0;
+  const groupsComplete = !isLeague && targetGroupCount > 0 && groups.length >= targetGroupCount;
+  const missingGroupsCount =
+    !isLeague && targetGroupCount > 0 ? Math.max(0, targetGroupCount - groups.length) : 0;
   const isOrganizer = isTournamentOrganizer(user.role);
   const allowCreateTeams = canCreateTeams(user.role);
-  const allowCreateGroups = canCreateGroups(user.role);
+  const allowCreateGroups = canCreateGroups(user.role) && !isLeague;
   const allowAssignCaptain = canAssignCaptain(user.role);
   const allowConfig = canManageTournamentConfig(user.role);
 
@@ -318,8 +328,10 @@ export function ManagementTab({
           <span className="font-bold">Backend Ownership Restriction:</span> Currently{' '}
           <code>POST /api/tournaments/:id/teams</code>, <code>PUT .../captain</code>, and{' '}
           <code>PATCH .../market</code> require <code>tournament.bdsId === req.user.id</code> and{' '}
-          <code>tournament.campus === req.user.campus</code> (even for SUPER_USER). Groups and
-          Matches allow SUPER_USER across tournaments.
+          <code>tournament.campus === req.user.campus</code> (even for SUPER_USER).{' '}
+          {isLeague
+            ? 'Matches allow SUPER_USER across tournaments.'
+            : 'Groups and Matches allow SUPER_USER across tournaments.'}
         </div>
       )}
 
@@ -333,7 +345,17 @@ export function ManagementTab({
               </p>
               <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">Create Club</h3>
               <p className="mt-0.5 text-xs text-[#547792]">
-                Automatically linked to <strong>{tournament.name}</strong> ({tournament.campus}).
+                {isLeague ? (
+                  <>
+                    Automatically added to the <strong>{tournament.name}</strong> single league (
+                    {tournament.campus}) — no group assignment required.
+                  </>
+                ) : (
+                  <>
+                    Automatically linked to <strong>{tournament.name}</strong> ({tournament.campus}
+                    ).
+                  </>
+                )}
               </p>
             </div>
 
@@ -466,6 +488,7 @@ export function ManagementTab({
                   }
                 }}
                 resolveGroupName={resolveGroupName}
+                hideGroupLabels={isLeague}
                 emptyMessage="Create a club first to assign its captain."
               />
 
@@ -561,63 +584,92 @@ export function ManagementTab({
         )}
       </div>
 
-      {/* Row 2: Create Group + Assign Club to Group */}
+      {/* Row 2: Group Draw (Auto-groups complete -> hide manual Create Group form) */}
       {allowCreateGroups && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
-            <div className="border-b border-slate-100 pb-3">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
-                3 · Group Stage
-              </p>
-              <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">Create Group</h3>
-              <p className="mt-0.5 text-xs text-[#547792]">
-                Automatically linked to <strong>{tournament.name}</strong>.
-              </p>
-            </div>
-
-            {groupFormError && (
-              <div
-                role="alert"
-                className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
-              >
-                {groupFormError}
+        <div className={`grid gap-6 ${groupsComplete ? '' : 'lg:grid-cols-2'}`}>
+          {!groupsComplete && (
+            <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
+              <div className="border-b border-slate-100 pb-3">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
+                  3 · Group Stage
+                </p>
+                <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">
+                  {missingGroupsCount > 0
+                    ? `Generate Missing Groups (${missingGroupsCount})`
+                    : 'Create Group'}
+                </h3>
+                <p className="mt-0.5 text-xs text-[#547792]">
+                  {missingGroupsCount > 0
+                    ? `${groups.length} of ${targetGroupCount} configured groups exist for ${tournament.name}.`
+                    : `Automatically linked to ${tournament.name}.`}
+                </p>
               </div>
-            )}
-            {groupFormSuccess && (
-              <div
-                role="status"
-                className="mt-4 rounded-xl border border-[#94B4C1] bg-[#EAE0CF]/40 px-4 py-2.5 text-sm font-medium text-[#213448]"
-              >
-                {groupFormSuccess}
-              </div>
-            )}
 
-            <form onSubmit={onCreateGroup} className="mt-4 space-y-4">
-              <Input
-                id="mgmt-group-name"
-                label="Group name"
-                value={groupName}
-                onChange={(e) => setGroupName(e.target.value)}
-                placeholder="Group A"
-                required
-              />
-              <Button type="submit" loading={creatingGroup}>
-                {creatingGroup ? 'Creating group...' : 'Create Group'}
-              </Button>
-            </form>
-          </section>
+              {groupFormError && (
+                <div
+                  role="alert"
+                  className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
+                >
+                  {groupFormError}
+                </div>
+              )}
+              {groupFormSuccess && (
+                <div
+                  role="status"
+                  className="mt-4 rounded-xl border border-[#94B4C1] bg-[#EAE0CF]/40 px-4 py-2.5 text-sm font-medium text-[#213448]"
+                >
+                  {groupFormSuccess}
+                </div>
+              )}
+
+              {missingGroupsCount > 0 && onGenerateMissingGroups ? (
+                <div className="mt-4">
+                  <Button
+                    type="button"
+                    loading={generatingMissingGroups}
+                    onClick={onGenerateMissingGroups}
+                  >
+                    {generatingMissingGroups
+                      ? 'Generating groups...'
+                      : `Generate ${missingGroupsCount} Missing Group${missingGroupsCount === 1 ? '' : 's'}`}
+                  </Button>
+                </div>
+              ) : (
+                <form onSubmit={onCreateGroup} className="mt-4 space-y-4">
+                  <Input
+                    id="mgmt-group-name"
+                    label="Group name"
+                    value={groupName}
+                    onChange={(e) => setGroupName(e.target.value)}
+                    placeholder="Group A"
+                    required
+                  />
+                  <Button type="submit" loading={creatingGroup}>
+                    {creatingGroup ? 'Creating group...' : 'Create Group'}
+                  </Button>
+                </form>
+              )}
+            </section>
+          )}
 
           <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
-            <div className="border-b border-slate-100 pb-3">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
-                4 · Group Draw
-              </p>
-              <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">
-                Assign Club to Group
-              </h3>
-              <p className="mt-0.5 text-xs text-[#547792]">
-                Select both group and club by name.
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
+                  {groupsComplete ? '3' : '4'} · Group Draw
+                </p>
+                <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">
+                  Assign Club to Group
+                </h3>
+                <p className="mt-0.5 text-xs text-[#547792]">
+                  Select both group and club by name.
+                </p>
+              </div>
+              {groupsComplete && (
+                <span className="rounded-full border border-[#94B4C1]/60 bg-[#EAE0CF]/50 px-3 py-1 text-[11px] font-bold text-[#213448]">
+                  All {groups.length} groups configured automatically
+                </span>
+              )}
             </div>
 
             {assignGroupError && (
@@ -677,10 +729,10 @@ export function ManagementTab({
           <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
             <div className="border-b border-slate-100 pb-3">
               <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
-                5 · Matchday Fixtures
+                {isLeague ? '3' : groupsComplete ? '4' : '5'} · Matchday Fixtures
               </p>
               <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">
-                Schedule Fixture
+                {isLeague ? 'Schedule League Match' : 'Schedule Fixture'}
               </h3>
               <p className="mt-0.5 text-xs text-[#547792]">
                 Select home and away clubs by name; club IDs are resolved automatically.
@@ -718,6 +770,7 @@ export function ManagementTab({
                     value={matchForm.homeTeamId}
                     excludeTeamId={matchForm.awayTeamId}
                     resolveGroupName={resolveGroupName}
+                    hideGroupLabels={isLeague}
                     allowClear
                     onChange={(teamId) =>
                       setMatchForm((prev) => ({ ...prev, homeTeamId: teamId }))
@@ -731,6 +784,7 @@ export function ManagementTab({
                     value={matchForm.awayTeamId}
                     excludeTeamId={matchForm.homeTeamId}
                     resolveGroupName={resolveGroupName}
+                    hideGroupLabels={isLeague}
                     allowClear
                     onChange={(teamId) =>
                       setMatchForm((prev) => ({ ...prev, awayTeamId: teamId }))
@@ -752,7 +806,7 @@ export function ManagementTab({
                       onChange={(e) => setMatchForm((prev) => ({ ...prev, stage: e.target.value }))}
                       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-[#213448]"
                     >
-                      {MATCH_STAGES.map((stage) => (
+                      {stageOptions.map((stage) => (
                         <option key={stage} value={stage}>
                           {stage}
                         </option>
@@ -773,7 +827,7 @@ export function ManagementTab({
                   />
                 </div>
 
-                {groups.length > 0 && (
+                {!isLeague && groups.length > 0 && (
                   <GroupSelect
                     id="match-group"
                     label="Group (optional)"
@@ -829,7 +883,7 @@ export function ManagementTab({
           <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
             <div className="border-b border-slate-100 pb-3">
               <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
-                6 · Transfer Window
+                {isLeague ? '4' : groupsComplete ? '5' : '6'} · Transfer Window
               </p>
               <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">
                 Transfer Market Control

@@ -6,16 +6,24 @@ import {
   createGroup,
   createMatch,
   createTournamentTeam,
+  generateTournamentFixtures,
   getTeamRoster,
   getTournamentEligiblePlayers,
+  getTournamentGroups,
+  getTournamentMatches,
+  getTournamentPlayers,
+  getTournamentTeams,
   getTournaments,
   removeTeamMember,
+  scheduleMatch,
   sendTeamInvite,
   updateTournamentMarket,
 } from '../../services/auth';
+import { buildAutoGroupNames } from '../../utils/groupNames';
 import {
   findCaptainTeamForUser,
   isTournamentOrganizer,
+  ROLES,
 } from '../../utils/permissions';
 import { getTournamentTheme } from '../../utils/tournamentTheme';
 import { TournamentHeader } from '../../components/tournament/TournamentHeader';
@@ -27,6 +35,7 @@ import { MatchesTab } from '../../components/tournament/MatchesTab';
 import { ManagementTab } from '../../components/tournament/ManagementTab';
 import { PlayerProfileModal } from '../../components/tournament/TournamentVisuals';
 import { AssignCaptainModal } from '../../components/tournament/selectors/AssignCaptainModal';
+import { PlayerTournamentView } from '../../components/tournament/player/PlayerTournamentView';
 
 const KNOWN_TEAMS_STORAGE_PREFIX = 'athleets_known_teams:';
 const KNOWN_GROUPS_STORAGE_PREFIX = 'athleets_known_groups:';
@@ -110,8 +119,17 @@ function getInitialMatchForm(format) {
 
 export function TournamentDetail() {
   const { tournamentId } = useParams();
-  const navigate = useNavigate();
   const { user } = useOutletContext();
+
+  if (user?.role === ROLES.PLAYER) {
+    return <PlayerTournamentView tournamentId={tournamentId} user={user} />;
+  }
+
+  return <OrganizerTournamentDetail tournamentId={tournamentId} user={user} />;
+}
+
+function OrganizerTournamentDetail({ tournamentId, user }) {
+  const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState('overview');
   const [allTournaments, setAllTournaments] = useState([]);
@@ -121,8 +139,20 @@ export function TournamentDetail() {
 
   const [teams, setTeams] = useState([]);
   const [loadingTeams, setLoadingTeams] = useState(false);
+  const [teamsError, setTeamsError] = useState('');
   const [groups, setGroups] = useState([]);
+  const [loadingGroups, setLoadingGroups] = useState(false);
+  const [groupsError, setGroupsError] = useState('');
+  const [generatingMissingGroups, setGeneratingMissingGroups] = useState(false);
+  const [players, setPlayers] = useState([]);
+  const [loadingPlayers, setLoadingPlayers] = useState(false);
+  const [playersError, setPlayersError] = useState('');
   const [matches, setMatches] = useState([]);
+  const [loadingMatches, setLoadingMatches] = useState(false);
+  const [matchesError, setMatchesError] = useState('');
+  const [generatingFixtures, setGeneratingFixtures] = useState(false);
+  const [generateFixturesError, setGenerateFixturesError] = useState('');
+  const [generateFixturesSuccess, setGenerateFixturesSuccess] = useState('');
 
   // Modals
   const [activePlayerEntry, setActivePlayerEntry] = useState(null);
@@ -221,57 +251,84 @@ export function TournamentDetail() {
       if (!found) {
         setTeams([]);
         setGroups([]);
+        setPlayers([]);
         setMatches([]);
         return;
       }
 
-      const storedGroups = readStoredGroups(tournamentId);
-      setGroups(storedGroups);
-      setMatches(readStoredMatches(tournamentId));
+      const isLeagueFormat = found.format === 'LIGA';
+
       setMatchForm((prev) => ({
         ...prev,
-        stage: found.format === 'GROUPS' ? 'GROUP' : 'LIGA',
+        stage: isLeagueFormat ? 'LIGA' : 'GROUP',
+        groupId: isLeagueFormat ? '' : prev.groupId,
       }));
 
-      const groupByTeamId = new Map();
-      for (const g of storedGroups) {
-        for (const gt of g.teams || []) {
-          if (gt?.id) groupByTeamId.set(gt.id, g.id);
-        }
-      }
-
-      const storedIds = readStoredTeamIds(tournamentId);
-      if (storedIds.length === 0) {
-        setTeams([]);
-        return;
-      }
-
       setLoadingTeams(true);
-      try {
-        const results = await Promise.all(
-          storedIds.map(async (tid) => {
-            try {
-              const res = await getTeamRoster(tournamentId, tid);
-              if (!res?.team) return null;
-              return {
-                ...res.team,
-                groupId: res.team.groupId || groupByTeamId.get(res.team.id) || null,
-              };
-            } catch (err) {
-              if (err?.status === 404) return null;
-              return { id: tid, loadError: err.message };
-            }
-          })
-        );
+      setTeamsError('');
+      setLoadingPlayers(true);
+      setPlayersError('');
+      setLoadingMatches(true);
+      setMatchesError('');
+      if (!isLeagueFormat) {
+        setLoadingGroups(true);
+        setGroupsError('');
+      } else {
+        setGroups([]);
+        setGroupsError('');
+      }
 
-        const validTeams = results.filter((t) => t && !t.loadError);
-        writeStoredTeamIds(
-          tournamentId,
-          validTeams.map((t) => t.id)
-        );
-        setTeams(validTeams);
+      try {
+        const [teamsResult, groupsResult, playersResult, matchesResult] = await Promise.allSettled([
+          getTournamentTeams(tournamentId),
+          isLeagueFormat ? Promise.resolve({ groups: [] }) : getTournamentGroups(tournamentId),
+          getTournamentPlayers(tournamentId),
+          getTournamentMatches(tournamentId),
+        ]);
+
+        if (teamsResult.status === 'fulfilled') {
+          const resolvedTeams = teamsResult.value?.teams || [];
+          setTeams(resolvedTeams);
+          writeStoredTeamIds(
+            tournamentId,
+            resolvedTeams.map((t) => t.id)
+          );
+        } else {
+          setTeams([]);
+          setTeamsError(teamsResult.reason?.message || 'Failed to load tournament teams.');
+        }
+
+        if (!isLeagueFormat) {
+          if (groupsResult.status === 'fulfilled') {
+            const resolvedGroups = groupsResult.value?.groups || [];
+            setGroups(resolvedGroups);
+            writeStoredGroups(tournamentId, resolvedGroups);
+          } else {
+            setGroups([]);
+            setGroupsError(groupsResult.reason?.message || 'Failed to load tournament groups.');
+          }
+        }
+
+        if (playersResult.status === 'fulfilled') {
+          setPlayers(playersResult.value?.players || []);
+        } else {
+          setPlayers([]);
+          setPlayersError(playersResult.reason?.message || 'Failed to load tournament players.');
+        }
+
+        if (matchesResult.status === 'fulfilled') {
+          const resolvedMatches = matchesResult.value?.matches || [];
+          setMatches(resolvedMatches);
+          writeStoredMatches(tournamentId, resolvedMatches);
+        } else {
+          setMatches([]);
+          setMatchesError(matchesResult.reason?.message || 'Failed to load tournament matches.');
+        }
       } finally {
         setLoadingTeams(false);
+        setLoadingGroups(false);
+        setLoadingPlayers(false);
+        setLoadingMatches(false);
       }
     } catch (err) {
       setTournamentError(err.message || 'Unable to load tournament details.');
@@ -283,8 +340,15 @@ export function TournamentDetail() {
   useEffect(() => {
     setActiveTab('overview');
     setTeams([]);
+    setTeamsError('');
     setGroups([]);
+    setGroupsError('');
+    setPlayers([]);
+    setPlayersError('');
     setMatches([]);
+    setMatchesError('');
+    setGenerateFixturesError('');
+    setGenerateFixturesSuccess('');
     setSelectedTeamId('');
     setCaptainTeamId('');
     setCaptainCandidateId('');
@@ -355,6 +419,111 @@ export function TournamentDetail() {
     if (updated) setTournament(updated);
   }
 
+  async function reloadTeamsFromApi() {
+    setTeamsError('');
+    setLoadingTeams(true);
+    try {
+      const data = await getTournamentTeams(tournamentId);
+      const list = data?.teams || [];
+      setTeams(list);
+      writeStoredTeamIds(
+        tournamentId,
+        list.map((t) => t.id)
+      );
+    } catch (err) {
+      setTeamsError(err.message || 'Failed to load tournament teams.');
+    } finally {
+      setLoadingTeams(false);
+    }
+  }
+
+  async function reloadGroupsFromApi() {
+    if (tournament?.format === 'LIGA') return;
+    setGroupsError('');
+    setLoadingGroups(true);
+    try {
+      const data = await getTournamentGroups(tournamentId);
+      const list = data?.groups || [];
+      setGroups(list);
+      writeStoredGroups(tournamentId, list);
+    } catch (err) {
+      setGroupsError(err.message || 'Failed to load tournament groups.');
+    } finally {
+      setLoadingGroups(false);
+    }
+  }
+
+  async function reloadPlayersFromApi() {
+    setPlayersError('');
+    setLoadingPlayers(true);
+    try {
+      const data = await getTournamentPlayers(tournamentId);
+      setPlayers(data?.players || []);
+    } catch (err) {
+      setPlayersError(err.message || 'Failed to load tournament players.');
+    } finally {
+      setLoadingPlayers(false);
+    }
+  }
+
+  async function reloadMatchesFromApi() {
+    setMatchesError('');
+    setLoadingMatches(true);
+    try {
+      const data = await getTournamentMatches(tournamentId);
+      const list = data?.matches || [];
+      setMatches(list);
+      writeStoredMatches(tournamentId, list);
+    } catch (err) {
+      setMatchesError(err.message || 'Failed to load tournament matches.');
+    } finally {
+      setLoadingMatches(false);
+    }
+  }
+
+  async function handleGenerateFixtures({ leagueLegs, regenerate = false }) {
+    if (generatingFixtures) return;
+    setGenerateFixturesError('');
+    setGenerateFixturesSuccess('');
+    setGeneratingFixtures(true);
+
+    try {
+      const data = await generateTournamentFixtures(tournamentId, {
+        leagueLegs,
+        regenerate,
+      });
+      if (Array.isArray(data?.matches)) {
+        setMatches(data.matches);
+        writeStoredMatches(tournamentId, data.matches);
+      } else {
+        await reloadMatchesFromApi();
+      }
+      if (data?.leagueLegs) {
+        setTournament((prev) => (prev ? { ...prev, leagueLegs: data.leagueLegs } : prev));
+      }
+      setGenerateFixturesSuccess(data?.message || 'Fixtures generated successfully.');
+      await refreshTournamentMetadata();
+    } catch (err) {
+      setGenerateFixturesError(err.message || 'Failed to generate fixtures.');
+    } finally {
+      setGeneratingFixtures(false);
+    }
+  }
+
+  async function handleSaveMatchSchedule(matchId, scheduledAtIso) {
+    const data = await scheduleMatch(matchId, scheduledAtIso);
+    if (data?.match) {
+      setMatches((prev) => {
+        const next = prev.map((m) => (m.id === data.match.id ? data.match : m));
+        writeStoredMatches(tournamentId, next);
+        return next;
+      });
+    } else {
+      await reloadMatchesFromApi();
+    }
+    return data;
+  }
+
   async function refreshSingleTeam(teamId) {
     setRefreshingRoster(true);
     setRosterActionError('');
@@ -422,7 +591,12 @@ export function TournamentDetail() {
       setTeamLogoUrl('');
       setInitialCaptainId('');
       setTeamFormSuccess(data?.message || 'Team created successfully.');
-      await Promise.all([refreshTournamentMetadata(), loadEligiblePlayers()]);
+      await Promise.all([
+        refreshTournamentMetadata(),
+        reloadTeamsFromApi(),
+        reloadPlayersFromApi(),
+        loadEligiblePlayers(),
+      ]);
     } catch (err) {
       setTeamFormError(err.message);
     } finally {
@@ -432,10 +606,18 @@ export function TournamentDetail() {
 
   async function handleCreateGroup(event) {
     event.preventDefault();
-    if (creatingGroup) return;
+    if (creatingGroup || tournament?.format === 'LIGA') return;
 
     setGroupFormError('');
     setGroupFormSuccess('');
+
+    const targetGroupCount = Number(tournament?.groupCount) || 0;
+    if (targetGroupCount > 0 && groups.length >= targetGroupCount) {
+      setGroupFormError(
+        `This tournament already has all ${targetGroupCount} configured groups.`
+      );
+      return;
+    }
 
     const trimmed = groupName.trim();
     if (!trimmed) {
@@ -447,16 +629,11 @@ export function TournamentDetail() {
     try {
       const data = await createGroup({ name: trimmed, tournamentId });
       if (data?.group) {
-        setGroups((prev) => {
-          const exists = prev.some((g) => g.id === data.group.id);
-          const next = exists ? prev : [...prev, { ...data.group, teams: [] }];
-          writeStoredGroups(tournamentId, next);
-          return next;
-        });
         setAssignGroupId(data.group.id);
       }
       setGroupName('');
       setGroupFormSuccess(data?.message || 'Group created successfully.');
+      await reloadGroupsFromApi();
     } catch (err) {
       setGroupFormError(err.message);
     } finally {
@@ -464,9 +641,43 @@ export function TournamentDetail() {
     }
   }
 
+  async function handleGenerateMissingGroups() {
+    if (generatingMissingGroups || tournament?.format !== 'GROUPS') return;
+    const targetGroupCount = Number(tournament?.groupCount) || 0;
+    if (targetGroupCount <= 0 || groups.length >= targetGroupCount) return;
+
+    setGroupFormError('');
+    setGroupFormSuccess('');
+    setGeneratingMissingGroups(true);
+
+    try {
+      const existingNames = new Set(groups.map((g) => (g.name || '').trim().toLowerCase()));
+      const neededCount = targetGroupCount - groups.length;
+      const missingNames = buildAutoGroupNames(targetGroupCount)
+        .filter((name) => !existingNames.has(name.toLowerCase()))
+        .slice(0, neededCount);
+
+      let createdCount = 0;
+      for (const name of missingNames) {
+        await createGroup({ name, tournamentId });
+        createdCount += 1;
+      }
+
+      setGroupFormSuccess(
+        `Generated ${createdCount} missing group${createdCount === 1 ? '' : 's'} automatically.`
+      );
+      await reloadGroupsFromApi();
+    } catch (err) {
+      setGroupFormError(err.message || 'Failed to generate missing groups.');
+      await reloadGroupsFromApi();
+    } finally {
+      setGeneratingMissingGroups(false);
+    }
+  }
+
   async function handleAssignTeamToGroup(event) {
     event.preventDefault();
-    if (assigningGroupTeam) return;
+    if (assigningGroupTeam || tournament?.format === 'LIGA') return;
 
     setAssignGroupError('');
     setAssignGroupSuccess('');
@@ -479,27 +690,9 @@ export function TournamentDetail() {
     setAssigningGroupTeam(true);
     try {
       const data = await addTeamToGroup(assignGroupId, assignTeamId);
-      const updatedTeam = data?.team;
-
-      if (updatedTeam) {
-        setTeams((prev) =>
-          prev.map((t) =>
-            t.id === updatedTeam.id ? { ...t, groupId: updatedTeam.groupId } : t
-          )
-        );
-        setGroups((prev) => {
-          const next = prev.map((g) => {
-            if (g.id !== assignGroupId) return g;
-            const exists = (g.teams || []).some((t) => t.id === updatedTeam.id);
-            return exists ? g : { ...g, teams: [...(g.teams || []), updatedTeam] };
-          });
-          writeStoredGroups(tournamentId, next);
-          return next;
-        });
-      }
-
       setAssignTeamId('');
       setAssignGroupSuccess(data?.message || 'Team added to group successfully.');
+      await Promise.all([reloadGroupsFromApi(), reloadTeamsFromApi(), reloadPlayersFromApi()]);
     } catch (err) {
       setAssignGroupError(err.message);
     } finally {
@@ -588,7 +781,11 @@ export function TournamentDetail() {
       }
       setCaptainCandidateId('');
       setCaptainSuccess(data?.message || 'Team captain assigned successfully.');
-      await loadEligiblePlayers();
+      await Promise.all([
+        reloadPlayersFromApi(),
+        loadEligiblePlayers(),
+        tournament?.format === 'GROUPS' ? reloadGroupsFromApi() : Promise.resolve(),
+      ]);
     } catch (err) {
       setCaptainError(err.message);
     } finally {
@@ -610,7 +807,11 @@ export function TournamentDetail() {
       await refreshSingleTeam(captainModalTeam.id);
     }
     setGlobalToast(message || 'Team captain assigned successfully.');
-    await loadEligiblePlayers();
+    await Promise.all([
+      reloadPlayersFromApi(),
+      loadEligiblePlayers(),
+      tournament?.format === 'GROUPS' ? reloadGroupsFromApi() : Promise.resolve(),
+    ]);
   }
 
   async function handleMarketUpdate(nextMarketType) {
@@ -661,13 +862,16 @@ export function TournamentDetail() {
 
     setCreatingMatch(true);
     try {
+      const isLeagueFormat = tournament?.format === 'LIGA';
+      const resolvedStage =
+        isLeagueFormat && matchForm.stage === 'GROUP' ? 'LIGA' : matchForm.stage;
       const payload = {
         tournamentId,
-        stage: matchForm.stage,
+        stage: resolvedStage,
         roundNumber,
         homeTeamId: matchForm.homeTeamId,
         awayTeamId: matchForm.awayTeamId,
-        ...(matchForm.groupId ? { groupId: matchForm.groupId } : {}),
+        ...(!isLeagueFormat && matchForm.groupId ? { groupId: matchForm.groupId } : {}),
         ...(matchForm.scheduledAt
           ? { scheduledAt: new Date(matchForm.scheduledAt).toISOString() }
           : {}),
@@ -702,8 +906,11 @@ export function TournamentDetail() {
   const captainTeam = useMemo(() => findCaptainTeamForUser(teams, user), [teams, user]);
 
   const loadedPlayersCount = useMemo(
-    () => teams.reduce((sum, t) => sum + (t.members?.length ?? 0), 0),
-    [teams]
+    () =>
+      players.length > 0
+        ? players.length
+        : teams.reduce((sum, t) => sum + (t.members?.length ?? 0), 0),
+    [players.length, teams]
   );
 
   const theme = useMemo(() => getTournamentTheme(tournament), [tournament]);
@@ -719,7 +926,7 @@ export function TournamentDetail() {
       },
     ];
 
-    if (tournament.format === 'GROUPS' || groups.length > 0 || isOrganizer) {
+    if (tournament.format === 'GROUPS') {
       list.push({
         id: 'groups',
         label: 'Groups',
@@ -733,13 +940,13 @@ export function TournamentDetail() {
       badge: loadedPlayersCount > 0 ? loadedPlayersCount : null,
     });
 
-    if (matches.length > 0 || (tournament._count?.matches ?? 0) > 0) {
-      list.push({
-        id: 'matches',
-        label: 'Matches',
-        badge: tournament._count?.matches ?? matches.length,
-      });
-    }
+    list.push({
+      id: 'matches',
+      label: 'Matches',
+      badge: (matches.length || tournament._count?.matches || 0) > 0
+        ? matches.length || tournament._count?.matches
+        : null,
+    });
 
     if (isOrganizer || captainTeam) {
       list.push({
@@ -800,6 +1007,12 @@ export function TournamentDetail() {
     tournament.bdsId === user.id &&
     tournament.campus === user.campus;
 
+  const canManageMatches =
+    user.role === ROLES.SUPER_USER ||
+    (user.role === ROLES.BDS &&
+      tournament.bdsId === user.id &&
+      tournament.campus === user.campus);
+
   return (
     <div className="space-y-6">
       <TournamentHeader
@@ -843,6 +1056,7 @@ export function TournamentDetail() {
           theme={theme}
           teams={teams}
           groups={groups}
+          matches={matches}
           isOrganizer={isOrganizer}
           captainTeam={captainTeam}
           onSelectTab={setActiveTab}
@@ -860,6 +1074,9 @@ export function TournamentDetail() {
           theme={theme}
           user={user}
           teams={teams}
+          loadingTeams={loadingTeams}
+          teamsError={teamsError}
+          onRetryTeams={reloadTeamsFromApi}
           resolveGroupName={resolveGroupName}
           teamName={teamName}
           setTeamName={setTeamName}
@@ -887,17 +1104,22 @@ export function TournamentDetail() {
         />
       )}
 
-      {activeTab === 'groups' && (
+      {activeTab === 'groups' && tournament.format === 'GROUPS' && (
         <GroupsTab
           tournament={tournament}
           theme={theme}
           user={user}
           teams={teams}
           groups={groups}
+          loadingGroups={loadingGroups}
+          groupsError={groupsError}
+          onRetryGroups={reloadGroupsFromApi}
           resolveGroupName={resolveGroupName}
           groupName={groupName}
           setGroupName={setGroupName}
           creatingGroup={creatingGroup}
+          generatingMissingGroups={generatingMissingGroups}
+          onGenerateMissingGroups={handleGenerateMissingGroups}
           groupFormError={groupFormError}
           groupFormSuccess={groupFormSuccess}
           onCreateGroup={handleCreateGroup}
@@ -922,6 +1144,10 @@ export function TournamentDetail() {
           tournament={tournament}
           user={user}
           teams={teams}
+          players={players}
+          loadingPlayers={loadingPlayers}
+          playersError={playersError}
+          onRetryPlayers={reloadPlayersFromApi}
           captainTeam={captainTeam}
           selectedTeamId={selectedTeamId}
           setSelectedTeamId={setSelectedTeamId}
@@ -951,9 +1177,18 @@ export function TournamentDetail() {
         <MatchesTab
           tournament={tournament}
           theme={theme}
+          teams={teams}
+          groups={groups}
           matches={matches}
-          isOrganizer={isOrganizer}
-          onGoToManagement={() => setActiveTab('management')}
+          loadingMatches={loadingMatches}
+          matchesError={matchesError}
+          onRetryMatches={reloadMatchesFromApi}
+          canManageMatches={canManageMatches}
+          generatingFixtures={generatingFixtures}
+          generateError={generateFixturesError}
+          generateSuccess={generateFixturesSuccess}
+          onGenerateFixtures={handleGenerateFixtures}
+          onSaveMatchSchedule={handleSaveMatchSchedule}
         />
       )}
 
@@ -984,6 +1219,8 @@ export function TournamentDetail() {
           groupName={groupName}
           setGroupName={setGroupName}
           creatingGroup={creatingGroup}
+          generatingMissingGroups={generatingMissingGroups}
+          onGenerateMissingGroups={handleGenerateMissingGroups}
           groupFormError={groupFormError}
           groupFormSuccess={groupFormSuccess}
           onCreateGroup={handleCreateGroup}

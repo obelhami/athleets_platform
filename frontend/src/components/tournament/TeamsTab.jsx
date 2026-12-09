@@ -14,6 +14,9 @@ export function TeamsTab({
   theme,
   user,
   teams,
+  loadingTeams = false,
+  teamsError = '',
+  onRetryTeams,
   resolveGroupName,
   teamName,
   setTeamName,
@@ -34,6 +37,7 @@ export function TeamsTab({
   onManageOwnCaptainTeam,
   onOpenPlayer,
 }) {
+  const isLeague = tournament.format === 'LIGA';
   const showCreateTeam = canCreateTeams(user.role);
   const showAssignCaptain = canAssignCaptain(user.role);
   const [showCreatePanel, setShowCreatePanel] = useState(teams.length === 0);
@@ -55,8 +59,7 @@ export function TeamsTab({
     [eligiblePlayers, tournament.campus]
   );
 
-  const dbTeamCount = tournament._count?.teams ?? 0;
-  const hasUnlistedDbTeams = dbTeamCount > teams.length;
+  const dbTeamCount = tournament._count?.teams ?? teams.length;
 
   return (
     <div className="space-y-6">
@@ -64,12 +67,19 @@ export function TeamsTab({
       <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between sm:p-5">
         <div className="min-w-0">
           <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
-            Clubs &amp; Squads
+            {isLeague ? 'Single League · All Participating Clubs' : 'Clubs & Squads'}
           </p>
           <h3 className="mt-0.5 text-lg font-extrabold tracking-tight text-[#213448]">
-            Registered Teams ({teams.length} displayed · {dbTeamCount} / {tournament.teamCount}{' '}
-            slots)
+            {isLeague
+              ? `League Teams (${teams.length} / ${tournament.teamCount} slots)`
+              : `Registered Teams (${teams.length} displayed · ${dbTeamCount} / ${tournament.teamCount} slots)`}
           </h3>
+          {isLeague && (
+            <p className="mt-0.5 text-xs text-[#547792]">
+              All teams created here belong automatically to the{' '}
+              <strong className="text-[#213448]">{tournament.name}</strong> single league.
+            </p>
+          )}
         </div>
 
         {showCreateTeam && (
@@ -93,8 +103,18 @@ export function TeamsTab({
               Create Club in {tournament.name}
             </h4>
             <p className="mt-0.5 text-xs text-[#547792]">
-              Automatically associated with <strong>{tournament.name}</strong> ({tournament.campus}{' '}
-              campus). You can assign a captain from the club card once players are available.
+              {isLeague ? (
+                <>
+                  Automatically belongs to the <strong>{tournament.name}</strong> single league (
+                  {tournament.campus} campus) — no group selection required.
+                </>
+              ) : (
+                <>
+                  Automatically associated with <strong>{tournament.name}</strong> (
+                  {tournament.campus} campus). You can assign a captain from the club card once
+                  players are available.
+                </>
+              )}
             </p>
           </div>
 
@@ -193,37 +213,46 @@ export function TeamsTab({
         </div>
       )}
 
-      {/* Honest API Notice when DB has teams created outside this browser */}
-      {hasUnlistedDbTeams && (
-        <div className="rounded-2xl border border-[#94B4C1]/60 bg-[#EAE0CF]/30 px-4 py-3 text-xs leading-relaxed text-[#213448]">
-          <span className="font-bold">Team Directory Sync Notice:</span> {dbTeamCount} club(s) are
-          saved for this tournament in PostgreSQL ({teams.length} synced in this browser). Because
-          the backend does not currently expose a <code>GET /api/tournaments/:tournamentId/teams</code>{' '}
-          listing endpoint, teams created in another browser session cannot be fetched automatically yet.
+      {/* Teams Loading / Error / Empty / Grid */}
+      {loadingTeams ? (
+        <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-8 text-sm font-semibold text-[#547792]">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#94B4C1] border-t-[#213448]" />
+          Loading tournament clubs...
         </div>
-      )}
-
-      {/* Teams Grid */}
-      {teams.length === 0 ? (
+      ) : teamsError ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-700"
+        >
+          <span>{teamsError}</span>
+          {onRetryTeams && (
+            <button
+              type="button"
+              onClick={onRetryTeams}
+              className="text-xs font-bold underline hover:text-red-900"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      ) : teams.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
           <p className="text-sm font-bold text-[#213448]">
-            {dbTeamCount > 0
-              ? `${dbTeamCount} club(s) registered in PostgreSQL`
-              : 'No clubs registered in this tournament yet'}
+            {isLeague ? 'No teams added yet.' : 'No clubs registered in this tournament yet'}
           </p>
           <p className="mx-auto mt-1.5 max-w-lg text-xs leading-relaxed text-[#547792]">
-            {dbTeamCount > 0
-              ? 'Clubs created outside this browser session require a backend GET /api/tournaments/:tournamentId/teams endpoint to be listed automatically.'
-              : showCreateTeam
-                ? 'Use the Register Club form above to create the first team for this competition.'
-                : 'Check back once your campus BDS coordinator registers clubs for this competition.'}
+            {showCreateTeam
+              ? isLeague
+                ? 'Use the Create Club form above to add the first team. Every club created here automatically joins this single league and leaderboard.'
+                : 'Use the Register Club form above to create the first team for this competition.'
+              : 'Check back once your campus BDS coordinator registers clubs for this competition.'}
           </p>
         </div>
       ) : (
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
           {teams.map((team) => {
             const captain = getTeamCaptainMember(team);
-            const groupLabel = resolveGroupName(team.groupId);
+            const groupLabel = isLeague ? null : resolveGroupName(team.groupId);
             const members = team.members || [];
             const rosterCount = team.rosterCount ?? members.length;
             const maxPlayers = team.maxPlayersPerTeam || tournament.maxPlayersPerTeam || 10;
@@ -255,9 +284,15 @@ export function TeamsTab({
                             {team.name}
                           </h4>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                            <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-[#547792]">
-                              {groupLabel ? groupLabel : 'Unassigned Group'}
-                            </span>
+                            {isLeague ? (
+                              <span className="rounded-md border border-[#94B4C1]/50 bg-[#EAE0CF]/40 px-2 py-0.5 text-[11px] font-semibold text-[#213448]">
+                                Single League
+                              </span>
+                            ) : (
+                              <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-[#547792]">
+                                {groupLabel ? groupLabel : 'Unassigned Group'}
+                              </span>
+                            )}
                             {isOwnCaptainTeam && (
                               <span className="rounded-md bg-[#213448] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#EAE0CF]">
                                 Your Club
@@ -293,7 +328,8 @@ export function TeamsTab({
                         />
                       </div>
                       <p className="text-[11px] text-[#547792]">
-                        Minimum {minPlayers} players required for draw
+                        Minimum {minPlayers} players required{' '}
+                        {isLeague ? 'for league kickoff' : 'for draw'}
                       </p>
                     </div>
 

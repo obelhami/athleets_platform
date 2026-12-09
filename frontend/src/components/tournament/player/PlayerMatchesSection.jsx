@@ -1,0 +1,424 @@
+import { useEffect, useMemo, useState } from 'react';
+import { formatCompetitionDate } from '../../../utils/tournamentTheme';
+import { getMatchDisplayStatus } from '../../../utils/matchSchedule';
+import { MatchCard } from '../MatchCard';
+
+function groupMatchesByRound(matchList) {
+  const byRound = new Map();
+  for (const m of matchList) {
+    const r = Number(m.roundNumber) || 1;
+    if (!byRound.has(r)) byRound.set(r, []);
+    byRound.get(r).push(m);
+  }
+  return Array.from(byRound.entries()).sort((a, b) => a[0] - b[0]);
+}
+
+/**
+ * Strictly read-only PLAYER Match Center.
+ * Displays all generated fixtures, real scheduled dates/times, unscheduled markers,
+ * group/round/leg organization, and real scores when available.
+ * Never renders Generate Fixtures, Schedule, Edit Schedule, or Reschedule controls.
+ */
+export function PlayerMatchesSection({
+  tournament,
+  theme,
+  groups = [],
+  matches = [],
+  loading = false,
+  error = '',
+  onRetry,
+  myTeamId = '',
+}) {
+  const isLeague = tournament.format === 'LIGA';
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [legFilter, setLegFilter] = useState('ALL');
+  const [groupFilter, setGroupFilter] = useState('ALL');
+
+  useEffect(() => {
+    setStatusFilter('ALL');
+    setLegFilter('ALL');
+    setGroupFilter('ALL');
+  }, [tournament.id]);
+
+  const counts = useMemo(() => {
+    let scheduled = 0;
+    let unscheduled = 0;
+    let live = 0;
+    let finished = 0;
+    let cancelled = 0;
+    for (const m of matches || []) {
+      const s = getMatchDisplayStatus(m);
+      if (s === 'SCHEDULED') scheduled += 1;
+      else if (s === 'UNSCHEDULED') unscheduled += 1;
+      else if (s === 'LIVE') live += 1;
+      else if (s === 'FINISHED') finished += 1;
+      else if (s === 'CANCELLED') cancelled += 1;
+    }
+    return {
+      total: (matches || []).length,
+      scheduled,
+      unscheduled,
+      live,
+      finished,
+      cancelled,
+    };
+  }, [matches]);
+
+  const hasSecondLeg = useMemo(
+    () => (matches || []).some((m) => Number(m.legNumber) === 2),
+    [matches]
+  );
+
+  const availableGroupTabs = useMemo(() => {
+    if (isLeague) return [];
+    const seen = new Map();
+    for (const g of groups || []) {
+      seen.set(g.id, { id: g.id, name: g.name, count: 0 });
+    }
+    for (const m of matches || []) {
+      if (m.groupId) {
+        if (!seen.has(m.groupId)) {
+          seen.set(m.groupId, { id: m.groupId, name: m.group?.name || 'Group', count: 0 });
+        }
+        seen.get(m.groupId).count += 1;
+      }
+    }
+    return Array.from(seen.values()).filter((item) => item.count > 0);
+  }, [isLeague, groups, matches]);
+
+  const filteredMatches = useMemo(() => {
+    return (matches || []).filter((m) => {
+      const s = getMatchDisplayStatus(m);
+      if (statusFilter !== 'ALL' && s !== statusFilter) return false;
+      if (legFilter !== 'ALL' && String(m.legNumber || 1) !== legFilter) return false;
+      if (!isLeague && groupFilter !== 'ALL' && m.groupId !== groupFilter) return false;
+      return true;
+    });
+  }, [matches, statusFilter, legFilter, groupFilter, isLeague]);
+
+  const leagueSections = useMemo(() => {
+    if (!isLeague) return [];
+    const byLeg = new Map();
+    for (const m of filteredMatches) {
+      const leg = Number(m.legNumber) || 1;
+      if (!byLeg.has(leg)) byLeg.set(leg, []);
+      byLeg.get(leg).push(m);
+    }
+    return Array.from(byLeg.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([legNumber, legMatches]) => ({
+        legNumber,
+        label: legNumber === 1 ? 'First Leg (Leg 1)' : `Second Leg (Leg ${legNumber})`,
+        rounds: groupMatchesByRound(legMatches),
+        total: legMatches.length,
+      }));
+  }, [isLeague, filteredMatches]);
+
+  const groupSections = useMemo(() => {
+    if (isLeague) return { grouped: [], otherStage: [] };
+    const map = new Map();
+    for (const g of groups || []) {
+      map.set(g.id, { id: g.id, name: g.name, matches: [] });
+    }
+    const otherStage = [];
+    for (const m of filteredMatches) {
+      if (m.groupId) {
+        if (!map.has(m.groupId)) {
+          map.set(m.groupId, {
+            id: m.groupId,
+            name: m.group?.name || 'Group',
+            matches: [],
+          });
+        }
+        map.get(m.groupId).matches.push(m);
+      } else {
+        otherStage.push(m);
+      }
+    }
+    const grouped = Array.from(map.values())
+      .filter((section) => section.matches.length > 0)
+      .map((section) => ({
+        ...section,
+        rounds: groupMatchesByRound(section.matches),
+      }));
+    return { grouped, otherStage };
+  }, [isLeague, groups, filteredMatches]);
+
+  return (
+    <div className="space-y-6">
+      {/* Match Center Header */}
+      <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
+            Official Match Center · {isLeague ? 'Single League' : 'Group Stage'}
+          </p>
+          <h3 className="mt-0.5 text-lg font-extrabold tracking-tight text-[#213448]">
+            Fixtures &amp; Schedule ({counts.total})
+          </h3>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 sm:shrink-0">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-center">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#547792]">Total</p>
+            <p className="text-base font-extrabold text-[#213448]">{counts.total}</p>
+          </div>
+          <div className="rounded-xl border border-[#94B4C1]/60 bg-[#EAE0CF]/40 px-3 py-2 text-center">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#213448]">
+              Scheduled
+            </p>
+            <p className="text-base font-extrabold text-[#213448]">{counts.scheduled}</p>
+          </div>
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+              Not Scheduled
+            </p>
+            <p className="text-base font-extrabold text-amber-900">{counts.unscheduled}</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Filters (Status + Legs / Group Navigation) */}
+      {counts.total > 0 && (
+        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: 'ALL', label: `All (${counts.total})` },
+                { id: 'SCHEDULED', label: `Scheduled (${counts.scheduled})` },
+                { id: 'UNSCHEDULED', label: `Not Scheduled (${counts.unscheduled})` },
+                ...(counts.live > 0 ? [{ id: 'LIVE', label: `Live (${counts.live})` }] : []),
+                ...(counts.finished > 0
+                  ? [{ id: 'FINISHED', label: `Completed (${counts.finished})` }]
+                  : []),
+              ].map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setStatusFilter(pill.id)}
+                  className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-bold transition ${
+                    statusFilter === pill.id
+                      ? 'bg-[#213448] text-[#EAE0CF]'
+                      : 'border border-slate-200 bg-slate-50 text-[#547792] hover:text-[#213448]'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+
+            {hasSecondLeg && (
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: 'ALL', label: 'All Legs' },
+                  { id: '1', label: 'First Leg' },
+                  { id: '2', label: 'Second Leg' },
+                ].map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setLegFilter(pill.id)}
+                    className={`min-h-[34px] rounded-full px-3 py-1 text-xs font-bold transition ${
+                      legFilter === pill.id
+                        ? 'bg-[#547792] text-white'
+                        : 'border border-slate-200 bg-white text-[#547792] hover:text-[#213448]'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {!isLeague && availableGroupTabs.length > 1 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 pt-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <button
+                type="button"
+                onClick={() => setGroupFilter('ALL')}
+                className={`min-h-[34px] shrink-0 rounded-lg px-3 py-1 text-xs font-bold transition ${
+                  groupFilter === 'ALL'
+                    ? 'bg-[#213448] text-[#EAE0CF]'
+                    : 'border border-slate-200 bg-slate-50 text-[#547792] hover:text-[#213448]'
+                }`}
+              >
+                All Groups
+              </button>
+              {availableGroupTabs.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setGroupFilter(g.id)}
+                  className={`min-h-[34px] shrink-0 rounded-lg px-3 py-1 text-xs font-bold transition ${
+                    groupFilter === g.id
+                      ? 'bg-[#213448] text-[#EAE0CF]'
+                      : 'border border-slate-200 bg-slate-50 text-[#547792] hover:text-[#213448]'
+                  }`}
+                >
+                  {g.name} ({g.count})
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Loading / Error / Empty / Match Lists */}
+      {loading ? (
+        <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-8 text-sm font-semibold text-[#547792]">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#94B4C1] border-t-[#213448]" />
+          Loading tournament fixtures...
+        </div>
+      ) : error ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-700"
+        >
+          <span>{error}</span>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="text-xs font-bold underline hover:text-red-900"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      ) : counts.total === 0 ? (
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+          <div className={`px-5 py-4 text-white ${theme.groupHeaderBg}`}>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#94B4C1]">
+              Fixture Schedule
+            </p>
+            <h4 className="mt-0.5 text-base font-extrabold">No Fixtures Published Yet</h4>
+          </div>
+          <div className="p-6 text-center">
+            <p className="text-sm font-bold text-[#213448]">
+              Matchday fixtures have not been generated for this competition yet.
+            </p>
+            <p className="mx-auto mt-1.5 max-w-xl text-xs leading-relaxed text-[#547792]">
+              Kickoff opens on {formatCompetitionDate(tournament.startDate)}. Official matches and
+              their scheduled dates will appear here once published by your campus organizer.
+            </p>
+          </div>
+        </div>
+      ) : filteredMatches.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-[#547792]">
+          No fixtures match the selected filter.
+        </div>
+      ) : isLeague ? (
+        <div className="space-y-6">
+          {leagueSections.map((legSection) => (
+            <section key={legSection.legNumber} className="space-y-4">
+              {(hasSecondLeg || leagueSections.length > 1) && (
+                <div className="flex items-center justify-between rounded-xl border border-[#94B4C1]/50 bg-[#213448] px-4 py-2.5 text-white">
+                  <h4 className="text-sm font-extrabold tracking-tight">{legSection.label}</h4>
+                  <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-[#EAE0CF]">
+                    {legSection.total} {legSection.total === 1 ? 'Match' : 'Matches'}
+                  </span>
+                </div>
+              )}
+
+              {legSection.rounds.map(([roundNum, roundMatches]) => (
+                <div key={`${legSection.legNumber}-r${roundNum}`} className="space-y-3">
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+                    <h5 className="text-xs font-extrabold uppercase tracking-wider text-[#213448]">
+                      Round {roundNum}
+                      {hasSecondLeg ? ` · Leg ${legSection.legNumber}` : ''}
+                    </h5>
+                    <span className="text-[11px] font-semibold text-[#547792]">
+                      {roundMatches.length} {roundMatches.length === 1 ? 'fixture' : 'fixtures'}
+                    </span>
+                  </div>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {roundMatches.map((match) => (
+                      <MatchCard
+                        key={match.id}
+                        match={match}
+                        theme={theme}
+                        isLeague
+                        canSchedule={false}
+                        myTeamId={myTeamId}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </section>
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {groupSections.grouped.map((groupSection) => (
+            <section
+              key={groupSection.id}
+              className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs"
+            >
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 text-white ${theme.groupHeaderBg}`}
+              >
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-[#94B4C1]">
+                    Group Stage Fixtures
+                  </p>
+                  <h4 className="mt-0.5 text-base font-extrabold tracking-tight">
+                    {groupSection.name}
+                  </h4>
+                </div>
+                <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-[#EAE0CF]">
+                  {groupSection.matches.length}{' '}
+                  {groupSection.matches.length === 1 ? 'Match' : 'Matches'}
+                </span>
+              </div>
+
+              <div className="space-y-5 p-4 sm:p-5">
+                {groupSection.rounds.map(([roundNum, roundMatches]) => (
+                  <div key={`${groupSection.id}-r${roundNum}`} className="space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                      <h5 className="text-xs font-extrabold uppercase tracking-wider text-[#213448]">
+                        {groupSection.name} · Round {roundNum}
+                      </h5>
+                      <span className="text-[11px] font-semibold text-[#547792]">
+                        {roundMatches.length} {roundMatches.length === 1 ? 'fixture' : 'fixtures'}
+                      </span>
+                    </div>
+                    <div className="grid gap-4 md:grid-cols-2">
+                      {roundMatches.map((match) => (
+                        <MatchCard
+                          key={match.id}
+                          match={match}
+                          theme={theme}
+                          isLeague={false}
+                          canSchedule={false}
+                          myTeamId={myTeamId}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))}
+
+          {groupSections.otherStage.length > 0 && (
+            <section className="space-y-3">
+              <h4 className="text-sm font-extrabold text-[#213448]">Knockout / Other Matches</h4>
+              <div className="grid gap-4 md:grid-cols-2">
+                {groupSections.otherStage.map((match) => (
+                  <MatchCard
+                    key={match.id}
+                    match={match}
+                    theme={theme}
+                    isLeague={false}
+                    canSchedule={false}
+                    myTeamId={myTeamId}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
