@@ -7,6 +7,19 @@ import {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const VALID_EVENT_TYPES = ['GOAL', 'PENALTY_GOAL', 'OWN_GOAL', 'YELLOW_CARD', 'RED_CARD'];
+const GOAL_EVENT_TYPES = ['GOAL', 'PENALTY_GOAL', 'OWN_GOAL'];
+const ASSIST_ALLOWED_TYPES = ['GOAL', 'PENALTY_GOAL'];
+
+const SAFE_PLAYER_SELECT = {
+  id: true,
+  firstName: true,
+  lastName: true,
+  intraLogin: true,
+  avatarUrl: true,
+  campus: true,
+};
+
 const MATCH_INCLUDE = {
   homeTeam: {
     select: {
@@ -30,10 +43,99 @@ const MATCH_INCLUDE = {
   },
 };
 
+const MATCH_DETAIL_INCLUDE = {
+  tournament: {
+    select: {
+      id: true,
+      name: true,
+      campus: true,
+      format: true,
+      status: true,
+      bdsId: true,
+    },
+  },
+  group: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
+  homeTeam: {
+    select: {
+      id: true,
+      name: true,
+      logoUrl: true,
+      members: {
+        orderBy: [{ role: 'asc' }, { joinedAt: 'asc' }],
+        select: {
+          id: true,
+          role: true,
+          userId: true,
+          joinedAt: true,
+          user: { select: SAFE_PLAYER_SELECT },
+        },
+      },
+    },
+  },
+  awayTeam: {
+    select: {
+      id: true,
+      name: true,
+      logoUrl: true,
+      members: {
+        orderBy: [{ role: 'asc' }, { joinedAt: 'asc' }],
+        select: {
+          id: true,
+          role: true,
+          userId: true,
+          joinedAt: true,
+          user: { select: SAFE_PLAYER_SELECT },
+        },
+      },
+    },
+  },
+  events: {
+    orderBy: [{ minute: 'asc' }, { createdAt: 'asc' }],
+    include: {
+      team: {
+        select: {
+          id: true,
+          name: true,
+        },
+      },
+      player: {
+        select: SAFE_PLAYER_SELECT,
+      },
+      assistPlayer: {
+        select: SAFE_PLAYER_SELECT,
+      },
+    },
+  },
+};
+
 function validateUuid(value) {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
   return UUID_REGEX.test(trimmed) ? trimmed : null;
+}
+
+function canViewTournament(user, tournament) {
+  if (!user || !tournament) return false;
+  if (user.role === 'SUPER_USER') return true;
+  if (user.role === 'BDS') {
+    return (
+      tournament.bdsId === user.id ||
+      (Boolean(user.campus) && tournament.campus === user.campus)
+    );
+  }
+  if (user.role === 'PLAYER') {
+    return (
+      Boolean(user.campus) &&
+      tournament.campus === user.campus &&
+      ['REGISTRATION', 'ONGOING', 'COMPLETED'].includes(tournament.status)
+    );
+  }
+  return false;
 }
 
 function canManageTournamentMatches(user, tournament) {
@@ -43,6 +145,46 @@ function canManageTournamentMatches(user, tournament) {
     return tournament.bdsId === user.id && tournament.campus === user.campus;
   }
   return false;
+}
+
+function sortMatchEventsChronologically(events = []) {
+  return [...events].sort((a, b) => {
+    const aHasMin = typeof a.minute === 'number';
+    const bHasMin = typeof b.minute === 'number';
+    if (aHasMin && bHasMin && a.minute !== b.minute) {
+      return a.minute - b.minute;
+    }
+    if (aHasMin !== bHasMin) {
+      return aHasMin ? -1 : 1;
+    }
+    return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+  });
+}
+
+function recalculateScoreFromEvents(homeTeamId, awayTeamId, events = []) {
+  let homeScore = 0;
+  let awayScore = 0;
+
+  for (const ev of events) {
+    if (ev.type === 'GOAL' || ev.type === 'PENALTY_GOAL') {
+      if (ev.teamId === homeTeamId) homeScore += 1;
+      else if (ev.teamId === awayTeamId) awayScore += 1;
+    } else if (ev.type === 'OWN_GOAL') {
+      // OWN_GOAL records the committing player's teamId; goal counts for the opposing side
+      if (ev.teamId === homeTeamId) awayScore += 1;
+      else if (ev.teamId === awayTeamId) homeScore += 1;
+    }
+  }
+
+  return { homeScore, awayScore };
+}
+
+function formatDetailedMatch(match) {
+  if (!match) return null;
+  return formatMatchResponse({
+    ...match,
+    events: sortMatchEventsChronologically(match.events || []),
+  });
 }
 
 export async function createMatch(req, res) {
@@ -514,5 +656,757 @@ export async function scheduleMatch(req, res) {
     return res.status(500).json({
       message: 'Failed to update match schedule.',
     });
+  }
+}
+
+/**
+ * GET /api/matches
+ * Lists real matches across all tournaments the authenticated user is allowed to view.
+ * Optional query filters: ?tournamentId=<uuid>&status=<SCHEDULED|LIVE|FINISHED|CANCELLED>
+ */
+export async function getMatches(req, res) {
+  try {
+    const { tournamentId: rawTournamentId, status: rawStatus } = req.query || {};
+    const where = {};
+
+    if (rawTournamentId) {
+      const validTid = validateUuid(String(rawTournamentId));
+      if (!validTid) {
+        return res.status(400).json({ message: 'Invalid tournamentId filter.' });
+      }
+      where.tournamentId = validTid;
+    }
+
+    if (rawStatus) {
+      const normalizedStatus = String(rawStatus).trim().toUpperCase();
+      if (!['SCHEDULED', 'LIVE', 'FINISHED', 'CANCELLED'].includes(normalizedStatus)) {
+        return res.status(400).json({ message: 'Invalid status filter.' });
+      }
+      where.status = normalizedStatus;
+    }
+
+    if (req.user.role === 'BDS') {
+      where.tournament = req.user.campus
+        ? { OR: [{ bdsId: req.user.id }, { campus: req.user.campus }] }
+        : { bdsId: req.user.id };
+    } else if (req.user.role === 'PLAYER') {
+      if (!req.user.campus) {
+        return res.status(200).json({ matches: [] });
+      }
+      where.tournament = {
+        campus: req.user.campus,
+        status: { in: ['REGISTRATION', 'ONGOING', 'COMPLETED'] },
+      };
+    }
+
+    const matches = await prisma.match.findMany({
+      where,
+      include: {
+        ...MATCH_INCLUDE,
+        tournament: {
+          select: {
+            id: true,
+            name: true,
+            campus: true,
+            format: true,
+            status: true,
+            bdsId: true,
+          },
+        },
+        _count: {
+          select: {
+            events: true,
+          },
+        },
+      },
+    });
+
+    const statusPriority = { LIVE: 0, SCHEDULED: 1, FINISHED: 2, CANCELLED: 3 };
+    const sorted = matches.sort((a, b) => {
+      const pa = statusPriority[a.status] ?? 9;
+      const pb = statusPriority[b.status] ?? 9;
+      if (pa !== pb) return pa - pb;
+      if (a.scheduledAt && b.scheduledAt) {
+        return new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime();
+      }
+      if (a.scheduledAt !== b.scheduledAt) {
+        return a.scheduledAt ? -1 : 1;
+      }
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+
+    return res.status(200).json({
+      matches: sorted.map((m) => ({
+        ...formatMatchResponse(m),
+        canManage: canManageTournamentMatches(req.user, m.tournament),
+      })),
+    });
+  } catch (error) {
+    console.error('GET MATCHES ERROR:', error);
+    return res.status(500).json({ message: 'Failed to fetch matches.' });
+  }
+}
+
+/**
+ * GET /api/matches/:matchId
+ * Returns full Match Center details: teams with real members, tournament/group,
+ * live score, chronological MatchEvents, and `canManage` flag.
+ */
+export async function getMatchById(req, res) {
+  try {
+    const matchId = validateUuid(req.params.matchId);
+    if (!matchId) {
+      return res.status(400).json({ message: 'Invalid match ID.' });
+    }
+
+    const match = await prisma.match.findUnique({
+      where: { id: matchId },
+      include: MATCH_DETAIL_INCLUDE,
+    });
+
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found.' });
+    }
+
+    if (!canViewTournament(req.user, match.tournament)) {
+      return res.status(403).json({
+        message: 'You are not allowed to view this match.',
+      });
+    }
+
+    return res.status(200).json({
+      match: formatDetailedMatch(match),
+      canManage: canManageTournamentMatches(req.user, match.tournament),
+    });
+  } catch (error) {
+    console.error('GET MATCH BY ID ERROR:', error);
+    return res.status(500).json({ message: 'Failed to fetch match details.' });
+  }
+}
+
+/**
+ * PATCH /api/matches/:matchId/start
+ * Transitions a SCHEDULED match to LIVE so authorized BDS/SUPER_USER can record live events.
+ */
+export async function startMatch(req, res) {
+  try {
+    const matchId = validateUuid(req.params.matchId);
+    if (!matchId) {
+      return res.status(400).json({ message: 'Invalid match ID.' });
+    }
+
+    const existing = await prisma.match.findUnique({
+      where: { id: matchId },
+      include: {
+        tournament: {
+          select: {
+            id: true,
+            campus: true,
+            bdsId: true,
+            format: true,
+            status: true,
+          },
+        },
+      },
+    });
+
+    if (!existing) {
+      return res.status(404).json({ message: 'Match not found.' });
+    }
+
+    if (!canManageTournamentMatches(req.user, existing.tournament)) {
+      return res.status(403).json({
+        message: 'You are not authorized to start this match.',
+      });
+    }
+
+    if (existing.status === 'LIVE') {
+      return res.status(400).json({ message: 'Match is already LIVE.' });
+    }
+    if (existing.status !== 'SCHEDULED') {
+      return res.status(400).json({
+        message: `Cannot start a match with status ${existing.status}.`,
+      });
+    }
+
+    const updated = await prisma.match.update({
+      where: { id: matchId },
+      data: { status: 'LIVE' },
+      include: MATCH_DETAIL_INCLUDE,
+    });
+
+    return res.status(200).json({
+      message: 'Match started and is now LIVE.',
+      match: formatDetailedMatch(updated),
+    });
+  } catch (error) {
+    console.error('START MATCH ERROR:', error);
+    return res.status(500).json({ message: 'Failed to start match.' });
+  }
+}
+
+/**
+ * POST /api/matches/:matchId/events
+ * Records a live MatchEvent (GOAL, PENALTY_GOAL, OWN_GOAL, YELLOW_CARD, RED_CARD)
+ * and atomically recalculates homeScore & awayScore from all persisted goal events.
+ */
+export async function addMatchEvent(req, res) {
+  try {
+    const matchId = validateUuid(req.params.matchId);
+    if (!matchId) {
+      return res.status(400).json({ message: 'Invalid match ID.' });
+    }
+
+    const { type, teamId, playerId, assistPlayerId, minute } = req.body || {};
+
+    if (!type || !VALID_EVENT_TYPES.includes(type)) {
+      return res.status(400).json({
+        message: `Event type must be one of: ${VALID_EVENT_TYPES.join(', ')}.`,
+      });
+    }
+
+    const validTeamId = validateUuid(teamId);
+    if (!validTeamId) {
+      return res.status(400).json({ message: 'A valid teamId is required.' });
+    }
+
+    const validPlayerId = validateUuid(playerId);
+    if (!validPlayerId) {
+      return res.status(400).json({ message: 'A valid playerId is required.' });
+    }
+
+    let validAssistPlayerId = null;
+    if (assistPlayerId !== undefined && assistPlayerId !== null && String(assistPlayerId).trim() !== '') {
+      if (!ASSIST_ALLOWED_TYPES.includes(type)) {
+        return res.status(400).json({
+          message: `Assists can only be recorded for ${ASSIST_ALLOWED_TYPES.join(' or ')} events.`,
+        });
+      }
+      validAssistPlayerId = validateUuid(String(assistPlayerId));
+      if (!validAssistPlayerId) {
+        return res.status(400).json({ message: 'Invalid assistPlayerId.' });
+      }
+      if (validAssistPlayerId === validPlayerId) {
+        return res.status(400).json({
+          message: 'A player cannot assist their own goal.',
+        });
+      }
+    }
+
+    let resolvedMinute = null;
+    if (minute !== undefined && minute !== null && String(minute).trim() !== '') {
+      const parsedMinute = Number(minute);
+      if (!Number.isInteger(parsedMinute) || parsedMinute < 0 || parsedMinute > 150) {
+        return res.status(400).json({
+          message: 'Match minute must be an integer between 0 and 150.',
+        });
+      }
+      resolvedMinute = parsedMinute;
+    }
+
+    const match = await prisma.match.findUnique({
+      where: { id: matchId },
+      include: {
+        tournament: {
+          select: {
+            id: true,
+            campus: true,
+            bdsId: true,
+            format: true,
+            status: true,
+          },
+        },
+      },
+    });
+
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found.' });
+    }
+
+    if (!canManageTournamentMatches(req.user, match.tournament)) {
+      return res.status(403).json({
+        message: 'You are not authorized to record events for this match.',
+      });
+    }
+
+    if (match.status !== 'LIVE') {
+      return res.status(400).json({
+        message: 'Match events can only be recorded while the match status is LIVE.',
+      });
+    }
+
+    if (validTeamId !== match.homeTeamId && validTeamId !== match.awayTeamId) {
+      return res.status(400).json({
+        message: 'Selected team is not playing in this match.',
+      });
+    }
+
+    // Verify player belongs strictly to the selected team in this tournament
+    const playerMembership = await prisma.teamMember.findFirst({
+      where: {
+        tournamentId: match.tournamentId,
+        teamId: validTeamId,
+        userId: validPlayerId,
+      },
+    });
+
+    if (!playerMembership) {
+      return res.status(400).json({
+        message: 'Selected player does not belong to the selected team.',
+      });
+    }
+
+    if (validAssistPlayerId) {
+      const assistMembership = await prisma.teamMember.findFirst({
+        where: {
+          tournamentId: match.tournamentId,
+          teamId: validTeamId,
+          userId: validAssistPlayerId,
+        },
+      });
+      if (!assistMembership) {
+        return res.status(400).json({
+          message: 'Assist provider must belong to the same selected team.',
+        });
+      }
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const createdEvent = await tx.matchEvent.create({
+        data: {
+          matchId: match.id,
+          teamId: validTeamId,
+          playerId: validPlayerId,
+          assistPlayerId: validAssistPlayerId,
+          type,
+          minute: resolvedMinute,
+        },
+        include: {
+          team: { select: { id: true, name: true } },
+          player: { select: SAFE_PLAYER_SELECT },
+          assistPlayer: { select: SAFE_PLAYER_SELECT },
+        },
+      });
+
+      const allEvents = await tx.matchEvent.findMany({
+        where: { matchId: match.id },
+        select: { type: true, teamId: true },
+      });
+
+      const { homeScore, awayScore } = recalculateScoreFromEvents(
+        match.homeTeamId,
+        match.awayTeamId,
+        allEvents
+      );
+
+      const updatedMatch = await tx.match.update({
+        where: { id: match.id },
+        data: { homeScore, awayScore },
+        include: MATCH_DETAIL_INCLUDE,
+      });
+
+      return { createdEvent, updatedMatch };
+    });
+
+    const eventLabelMap = {
+      GOAL: 'Goal recorded.',
+      PENALTY_GOAL: 'Penalty goal recorded.',
+      OWN_GOAL: 'Own goal recorded.',
+      YELLOW_CARD: 'Yellow card recorded.',
+      RED_CARD: 'Red card recorded.',
+    };
+
+    return res.status(201).json({
+      message: eventLabelMap[type] || 'Match event recorded.',
+      event: result.createdEvent,
+      match: formatDetailedMatch(result.updatedMatch),
+    });
+  } catch (error) {
+    console.error('ADD MATCH EVENT ERROR:', error);
+    return res.status(500).json({ message: 'Failed to record match event.' });
+  }
+}
+
+/**
+ * PATCH /api/matches/:matchId/finish
+ * Transitions a LIVE match to FINISHED, recalculating final score from persisted goal events,
+ * setting winnerTeamId (or null for draw), and locking further live event entry.
+ */
+export async function finishMatch(req, res) {
+  try {
+    const matchId = validateUuid(req.params.matchId);
+    if (!matchId) {
+      return res.status(400).json({ message: 'Invalid match ID.' });
+    }
+
+    const match = await prisma.match.findUnique({
+      where: { id: matchId },
+      include: {
+        tournament: {
+          select: {
+            id: true,
+            campus: true,
+            bdsId: true,
+            format: true,
+            status: true,
+          },
+        },
+      },
+    });
+
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found.' });
+    }
+
+    if (!canManageTournamentMatches(req.user, match.tournament)) {
+      return res.status(403).json({
+        message: 'You are not authorized to finish this match.',
+      });
+    }
+
+    if (match.status === 'FINISHED') {
+      return res.status(400).json({ message: 'Match is already FINISHED.' });
+    }
+    if (match.status !== 'LIVE') {
+      return res.status(400).json({
+        message: 'Only a LIVE match can be finished.',
+      });
+    }
+
+    const updatedMatch = await prisma.$transaction(async (tx) => {
+      const allEvents = await tx.matchEvent.findMany({
+        where: { matchId: match.id },
+        select: { type: true, teamId: true },
+      });
+
+      const { homeScore, awayScore } = recalculateScoreFromEvents(
+        match.homeTeamId,
+        match.awayTeamId,
+        allEvents
+      );
+
+      let winnerTeamId = null;
+      if (homeScore > awayScore) winnerTeamId = match.homeTeamId;
+      else if (awayScore > homeScore) winnerTeamId = match.awayTeamId;
+
+      return tx.match.update({
+        where: { id: match.id },
+        data: {
+          status: 'FINISHED',
+          homeScore,
+          awayScore,
+          winnerTeamId,
+        },
+        include: MATCH_DETAIL_INCLUDE,
+      });
+    });
+
+    return res.status(200).json({
+      message: 'Match finished and final result saved.',
+      match: formatDetailedMatch(updatedMatch),
+    });
+  } catch (error) {
+    console.error('FINISH MATCH ERROR:', error);
+    return res.status(500).json({ message: 'Failed to finish match.' });
+  }
+}
+
+function buildStandingsRows(teamList, finishedMatchList) {
+  const rowsByTeamId = new Map();
+  let order = 0;
+
+  function ensureRow(teamId, fallback = null) {
+    if (!rowsByTeamId.has(teamId)) {
+      rowsByTeamId.set(teamId, {
+        teamId,
+        teamName: fallback?.name || 'Club',
+        logoUrl: fallback?.logoUrl || null,
+        groupId: fallback?.groupId || null,
+        order: order++,
+        played: 0,
+        wins: 0,
+        draws: 0,
+        losses: 0,
+        goalsFor: 0,
+        goalsAgainst: 0,
+        goalDifference: 0,
+        points: 0,
+      });
+    }
+    return rowsByTeamId.get(teamId);
+  }
+
+  for (const team of teamList) {
+    ensureRow(team.id, team);
+  }
+
+  for (const match of finishedMatchList) {
+    if (match.status !== 'FINISHED') continue;
+    const home = rowsByTeamId.get(match.homeTeamId);
+    const away = rowsByTeamId.get(match.awayTeamId);
+    if (!home || !away) continue;
+
+    const hs = Number(match.homeScore ?? 0);
+    const as = Number(match.awayScore ?? 0);
+
+    home.played += 1;
+    away.played += 1;
+    home.goalsFor += hs;
+    home.goalsAgainst += as;
+    away.goalsFor += as;
+    away.goalsAgainst += hs;
+
+    if (hs > as) {
+      home.wins += 1;
+      home.points += 3;
+      away.losses += 1;
+    } else if (hs < as) {
+      away.wins += 1;
+      away.points += 3;
+      home.losses += 1;
+    } else {
+      home.draws += 1;
+      away.draws += 1;
+      home.points += 1;
+      away.points += 1;
+    }
+
+    home.goalDifference = home.goalsFor - home.goalsAgainst;
+    away.goalDifference = away.goalsFor - away.goalsAgainst;
+  }
+
+  const rows = Array.from(rowsByTeamId.values());
+  const anyPlayed = rows.some((r) => r.played > 0);
+  if (!anyPlayed) {
+    return rows.sort((a, b) => a.order - b.order);
+  }
+
+  return rows.sort((a, b) => {
+    if (b.points !== a.points) return b.points - a.points;
+    if (b.goalDifference !== a.goalDifference) return b.goalDifference - a.goalDifference;
+    if (b.goalsFor !== a.goalsFor) return b.goalsFor - a.goalsFor;
+    return a.teamName.localeCompare(b.teamName);
+  });
+}
+
+/**
+ * GET /api/tournaments/:tournamentId/statistics
+ * Computes real tournament overview metrics, completed-match team standings,
+ * and player statistics (goals, assists, yellow cards, red cards) strictly from
+ * persisted Match and MatchEvent rows.
+ */
+export async function getTournamentStatistics(req, res) {
+  try {
+    const tournamentId = validateUuid(req.params.tournamentId);
+    if (!tournamentId) {
+      return res.status(400).json({ message: 'Invalid tournament ID.' });
+    }
+
+    const tournament = await prisma.tournament.findUnique({
+      where: { id: tournamentId },
+      select: {
+        id: true,
+        name: true,
+        campus: true,
+        format: true,
+        status: true,
+        bdsId: true,
+      },
+    });
+
+    if (!tournament) {
+      return res.status(404).json({ message: 'Tournament not found.' });
+    }
+
+    if (!canViewTournament(req.user, tournament)) {
+      return res.status(403).json({
+        message: 'You are not allowed to view statistics for this tournament.',
+      });
+    }
+
+    const [teams, groups, matches, events, memberships] = await Promise.all([
+      prisma.team.findMany({
+        where: { tournamentId },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true, name: true, logoUrl: true, groupId: true },
+      }),
+      tournament.format === 'GROUPS'
+        ? prisma.group.findMany({
+            where: { tournamentId },
+            orderBy: { name: 'asc' },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+      prisma.match.findMany({
+        where: { tournamentId },
+        select: {
+          id: true,
+          stage: true,
+          status: true,
+          groupId: true,
+          homeTeamId: true,
+          awayTeamId: true,
+          homeScore: true,
+          awayScore: true,
+        },
+      }),
+      prisma.matchEvent.findMany({
+        where: { match: { tournamentId } },
+        include: {
+          player: { select: SAFE_PLAYER_SELECT },
+          assistPlayer: { select: SAFE_PLAYER_SELECT },
+          team: { select: { id: true, name: true } },
+          match: { select: { id: true, status: true } },
+        },
+      }),
+      prisma.teamMember.findMany({
+        where: { tournamentId },
+        include: {
+          user: { select: SAFE_PLAYER_SELECT },
+          team: { select: { id: true, name: true } },
+        },
+      }),
+    ]);
+
+    const overview = {
+      totalMatches: matches.length,
+      scheduledMatches: 0,
+      liveMatches: 0,
+      finishedMatches: 0,
+      cancelledMatches: 0,
+      totalGoals: 0,
+      finishedGoals: 0,
+    };
+
+    for (const m of matches) {
+      if (m.status === 'SCHEDULED') overview.scheduledMatches += 1;
+      else if (m.status === 'LIVE') {
+        overview.liveMatches += 1;
+        overview.totalGoals += (m.homeScore ?? 0) + (m.awayScore ?? 0);
+      } else if (m.status === 'FINISHED') {
+        overview.finishedMatches += 1;
+        const g = (m.homeScore ?? 0) + (m.awayScore ?? 0);
+        overview.totalGoals += g;
+        overview.finishedGoals += g;
+      } else if (m.status === 'CANCELLED') {
+        overview.cancelledMatches += 1;
+      }
+    }
+
+    // Team standings: strictly FINISHED matches only (LIVE matches excluded)
+    const finishedMatches = matches.filter((m) => m.status === 'FINISHED');
+    const teamStats =
+      tournament.format === 'LIGA'
+        ? buildStandingsRows(teams, finishedMatches)
+        : buildStandingsRows(teams, finishedMatches);
+
+    const groupStandings =
+      tournament.format === 'GROUPS'
+        ? groups.map((group) => {
+            const gTeams = teams.filter((t) => t.groupId === group.id);
+            const gTeamIds = new Set(gTeams.map((t) => t.id));
+            const gMatches = finishedMatches.filter(
+              (m) =>
+                m.stage === 'GROUP' &&
+                m.groupId === group.id &&
+                gTeamIds.has(m.homeTeamId) &&
+                gTeamIds.has(m.awayTeamId)
+            );
+            return {
+              groupId: group.id,
+              groupName: group.name,
+              standings: buildStandingsRows(gTeams, gMatches),
+            };
+          })
+        : [];
+
+    // Aggregate player statistics from persisted MatchEvent rows (LIVE & FINISHED matches)
+    const playerMap = new Map();
+    function ensurePlayerStat(userObj, teamObj, memberRole = null) {
+      if (!userObj?.id) return null;
+      if (!playerMap.has(userObj.id)) {
+        playerMap.set(userObj.id, {
+          playerId: userObj.id,
+          firstName: userObj.firstName || '',
+          lastName: userObj.lastName || '',
+          intraLogin: userObj.intraLogin || null,
+          avatarUrl: userObj.avatarUrl || null,
+          teamId: teamObj?.id || null,
+          teamName: teamObj?.name || '',
+          role: memberRole,
+          goals: 0,
+          ownGoals: 0,
+          assists: 0,
+          yellowCards: 0,
+          redCards: 0,
+        });
+      }
+      return playerMap.get(userObj.id);
+    }
+
+    for (const member of memberships) {
+      ensurePlayerStat(member.user, member.team, member.role);
+    }
+
+    for (const ev of events) {
+      if (ev.match?.status === 'CANCELLED') continue;
+      const actor = ensurePlayerStat(ev.player, ev.team);
+      if (actor) {
+        if (ev.type === 'GOAL' || ev.type === 'PENALTY_GOAL') {
+          actor.goals += 1;
+        } else if (ev.type === 'OWN_GOAL') {
+          actor.ownGoals += 1;
+        } else if (ev.type === 'YELLOW_CARD') {
+          actor.yellowCards += 1;
+        } else if (ev.type === 'RED_CARD') {
+          actor.redCards += 1;
+        }
+      }
+
+      if (ev.assistPlayerId && ev.assistPlayer && ASSIST_ALLOWED_TYPES.includes(ev.type)) {
+        const assister = ensurePlayerStat(ev.assistPlayer, ev.team);
+        if (assister) {
+          assister.assists += 1;
+        }
+      }
+    }
+
+    const playerStats = Array.from(playerMap.values()).sort((a, b) => {
+      if (b.goals !== a.goals) return b.goals - a.goals;
+      if (b.assists !== a.assists) return b.assists - a.assists;
+      const nameA = `${a.firstName} ${a.lastName}`.trim();
+      const nameB = `${b.firstName} ${b.lastName}`.trim();
+      return nameA.localeCompare(nameB);
+    });
+
+    const topScorers = playerStats
+      .filter((p) => p.goals > 0)
+      .sort((a, b) => {
+        if (b.goals !== a.goals) return b.goals - a.goals;
+        if (b.assists !== a.assists) return b.assists - a.assists;
+        return `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`);
+      });
+
+    const topAssists = playerStats
+      .filter((p) => p.assists > 0)
+      .sort((a, b) => {
+        if (b.assists !== a.assists) return b.assists - a.assists;
+        if (b.goals !== a.goals) return b.goals - a.goals;
+        return `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`);
+      });
+
+    return res.status(200).json({
+      tournamentId: tournament.id,
+      format: tournament.format,
+      overview,
+      teamStats,
+      groupStandings,
+      playerStats,
+      topScorers,
+      topAssists,
+    });
+  } catch (error) {
+    console.error('GET TOURNAMENT STATISTICS ERROR:', error);
+    return res.status(500).json({ message: 'Failed to load tournament statistics.' });
   }
 }

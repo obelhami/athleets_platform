@@ -10,6 +10,8 @@ import { BDSRequests } from './pages/dashboard/BDSRequests';
 import { BDSAccounts } from './pages/dashboard/BDSAccounts';
 import { Tournaments } from './pages/dashboard/Tournaments';
 import { TournamentDetail } from './pages/dashboard/TournamentDetail';
+import { Matches } from './pages/dashboard/Matches';
+import { MatchCenter } from './pages/dashboard/MatchCenter';
 import { Invites } from './pages/dashboard/Invites';
 import { ROLES } from './utils/permissions';
 
@@ -57,6 +59,22 @@ export function App() {
               element={
                 <ProtectedRoute allowedRoles={[ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER]}>
                   <TournamentDetail />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="matches"
+              element={
+                <ProtectedRoute allowedRoles={[ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER]}>
+                  <Matches />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="matches/:matchId"
+              element={
+                <ProtectedRoute allowedRoles={[ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER]}>
+                  <MatchCenter />
                 </ProtectedRoute>
               }
             />

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  addTeamMember,
   getMyInvites,
   getTeamRoster,
   getTournamentGroups,
@@ -10,7 +11,6 @@ import {
   getTournaments,
   removeTeamMember,
   respondToInvite,
-  sendTeamInvite,
 } from '../../../services/auth';
 import {
   findPlayerTeamForUser,
@@ -325,11 +325,15 @@ export function PlayerTournamentView({ tournamentId, user }) {
 
     setSendingInvite(true);
     try {
-      const data = await sendTeamInvite(tournamentId, captainTeamId, {
+      if (!window.confirm(`Add @${normalizedLogin} to your team roster?`)) {
+        setSendingInvite(false);
+        return;
+      }
+      const data = await addTeamMember(tournamentId, captainTeamId, {
         intraLogin: normalizedLogin,
       });
       setInviteIntraLogin('');
-      setInviteSuccess(data?.message || 'Invitation sent to player.');
+      setInviteSuccess(data?.message || 'Player added to team roster.');
       await handleRefreshSingleTeam(captainTeamId);
     } catch (err) {
       setInviteError(err.message);

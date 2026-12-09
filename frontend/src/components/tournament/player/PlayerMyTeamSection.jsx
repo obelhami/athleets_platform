@@ -107,11 +107,10 @@ export function PlayerMyTeamSection({
               Captain Controls · Own Team Only
             </span>
             <h4 className="mt-1.5 text-base font-extrabold text-[#213448]">
-              Invite Eligible Player to {myTeam.name}
+              Add Eligible Player to {myTeam.name}
             </h4>
             <p className="mt-0.5 text-xs text-[#547792]">
-              Invite active {tournament.campus} students by their 42 Intra username. Players join
-              your squad once they accept in Team Invites.
+              Add active {tournament.campus} students by their 42 Intra username. The player must not already belong to another team in this tournament.
             </p>
           </div>
 
@@ -146,7 +145,7 @@ export function PlayerMyTeamSection({
                 />
               </div>
               <Button type="submit" loading={sendingInvite}>
-                {sendingInvite ? 'Sending invite...' : 'Send Invite'}
+                {sendingInvite ? 'Adding player...' : 'Add Player'}
               </Button>
             </div>
           </form>
@@ -248,7 +247,15 @@ export function PlayerMyTeamSection({
                       variant="outline"
                       className="!w-auto border-red-200 px-2.5 py-1 text-[11px] text-red-700 hover:bg-red-50"
                       loading={removingUserId === uid}
-                      onClick={() => onRemoveMember(myTeam.id, uid)}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            `Remove ${displayName} from ${myTeam.name}? This removes only the team membership.`
+                          )
+                        ) {
+                          onRemoveMember(myTeam.id, uid);
+                        }
+                      }}
                     >
                       Remove
                     </Button>

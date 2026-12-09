@@ -1,4 +1,5 @@
 import { formatCompetitionDate } from '../../../utils/tournamentTheme';
+import { TournamentStatisticsPanel } from '../TournamentStatisticsPanel';
 
 export function PlayerStatsSection({
   tournament,
@@ -158,21 +159,8 @@ export function PlayerStatsSection({
         </section>
       )}
 
-      {/* Match & Player Performance Statistics (Honest Unavailable State — Zero Fake Data!) */}
-      <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-center">
-        <span className="inline-block rounded-full bg-[#EAE0CF] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#213448]">
-          Match &amp; Player Performance Stats
-        </span>
-        <h4 className="mt-3 text-base font-extrabold text-[#213448]">
-          Detailed Match Statistics Are Not Yet Available
-        </h4>
-        <p className="mx-auto mt-1.5 max-w-xl text-xs leading-relaxed text-[#547792]">
-          Standings (points, wins, draws, losses, goal difference) and individual player leaderboards
-          (goals, assists, yellow/red cards) require match result and match event data that is not
-          currently exposed by the existing backend API. No placeholder or estimated figures are
-          displayed.
-        </p>
-      </section>
+      {/* Real Tournament & Player Statistics from Match & MatchEvent records */}
+      <TournamentStatisticsPanel tournamentId={tournament.id} theme={theme} />
     </div>
   );
 }

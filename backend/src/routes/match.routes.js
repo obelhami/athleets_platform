@@ -1,11 +1,24 @@
 
 import express from 'express';
-import { createMatch, scheduleMatch } from '../controllers/match.controller.js';
+import {
+  addMatchEvent,
+  createMatch,
+  finishMatch,
+  getMatchById,
+  getMatches,
+  scheduleMatch,
+  startMatch,
+} from '../controllers/match.controller.js';
 import { authenticate, authorize } from '../middlewares/auth.middleware.js';
 
 const router = express.Router();
 
+router.get('/', authenticate, getMatches);
 router.post('/', authenticate, authorize('SUPER_USER', 'BDS'), createMatch);
+router.get('/:matchId', authenticate, getMatchById);
 router.patch('/:matchId/schedule', authenticate, authorize('SUPER_USER', 'BDS'), scheduleMatch);
+router.patch('/:matchId/start', authenticate, authorize('SUPER_USER', 'BDS'), startMatch);
+router.post('/:matchId/events', authenticate, authorize('SUPER_USER', 'BDS'), addMatchEvent);
+router.patch('/:matchId/finish', authenticate, authorize('SUPER_USER', 'BDS'), finishMatch);
 
 export default router;

@@ -111,6 +111,13 @@ export function getDashboardNavItems(role) {
       roles: [ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER],
     },
     {
+      id: 'matches',
+      label: 'Matches',
+      to: '/dashboard/matches',
+      end: false,
+      roles: [ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER],
+    },
+    {
       id: 'invites',
       label: 'Team Invites',
       to: '/dashboard/invites',

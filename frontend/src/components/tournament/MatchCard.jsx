@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button } from '../Button';
 import {
   combineLocalDateAndTimeToIso,
@@ -189,8 +190,14 @@ export function MatchCard({
             )}
           </div>
 
-          {canSchedule && !isLocked && !editing && (
-            <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+            <Link
+              to={`/dashboard/matches/${match.id}`}
+              className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-[#94B4C1] bg-[#EAE0CF]/40 px-3 py-1.5 text-xs font-bold text-[#213448] transition hover:bg-[#EAE0CF]"
+            >
+              {canSchedule && displayStatus !== 'FINISHED' ? 'Match Control →' : 'Match Center →'}
+            </Link>
+            {canSchedule && !isLocked && !editing && (
               <Button
                 size="sm"
                 variant={kickoff ? 'outline' : 'primary'}
@@ -199,8 +206,8 @@ export function MatchCard({
               >
                 {kickoff ? 'Reschedule' : 'Schedule Match'}
               </Button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {savedNotice && !editing && (

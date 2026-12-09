@@ -21,6 +21,29 @@ function validateTournamentIdParam(rawId) {
     return UUID_REGEX.test(trimmed) ? trimmed : null;
 }
 
+async function ensureLeagueGroup(tx, tournamentId) {
+    const existingLeagueGroups = await tx.group.findMany({
+        where: { tournamentId, name: 'League' },
+    });
+
+    let leagueGroup = existingLeagueGroups[0] || null;
+    if (!leagueGroup) {
+        leagueGroup = await tx.group.create({
+            data: { tournamentId, name: 'League' },
+        });
+    }
+
+    await tx.team.updateMany({
+        where: {
+            tournamentId,
+            OR: [{ groupId: null }, { groupId: { not: leagueGroup.id } }],
+        },
+        data: { groupId: leagueGroup.id },
+    });
+
+    return leagueGroup;
+}
+
 function parseIntegerField(value, fieldName, { min = 0, max = Number.MAX_SAFE_INTEGER, defaultValue } = {}) {
     if (value === undefined || value === null || value === '') {
         if (defaultValue !== undefined) {
@@ -150,11 +173,30 @@ export async function getTournamentGroups(req, res) {
         }
 
         if (tournament.format === 'LIGA') {
+            const leagueGroup = await prisma.$transaction((tx) =>
+                ensureLeagueGroup(tx, tournament.id)
+            );
+            const teams = await prisma.team.findMany({
+                where: { tournamentId: tournament.id },
+                orderBy: { createdAt: 'asc' },
+                include: {
+                    members: {
+                        orderBy: [{ role: 'asc' }, { joinedAt: 'asc' }],
+                        include: { user: { select: SAFE_PLAYER_SELECT } },
+                    },
+                },
+            });
             return res.status(200).json({
                 tournamentId: tournament.id,
                 format: tournament.format,
-                groupCount: null,
-                groups: [],
+                groupCount: 1,
+                groups: [{
+                    id: leagueGroup.id,
+                    name: leagueGroup.name,
+                    tournamentId: tournament.id,
+                    teams,
+                    _count: { teams: teams.length },
+                }],
             });
         }
 
@@ -258,6 +300,9 @@ export async function getTournamentTeams(req, res) {
         }
 
         const isLeague = tournament.format === 'LIGA';
+        if (isLeague) {
+            await prisma.$transaction((tx) => ensureLeagueGroup(tx, tournament.id));
+        }
 
         const teams = await prisma.team.findMany({
             where: { tournamentId: tournament.id },
@@ -292,8 +337,8 @@ export async function getTournamentTeams(req, res) {
             name: team.name,
             logoUrl: team.logoUrl,
             tournamentId: team.tournamentId,
-            groupId: isLeague ? null : team.groupId,
-            group: isLeague ? null : team.group,
+            groupId: team.groupId,
+            group: team.group,
             createdAt: team.createdAt,
             rosterCount: team.members.length,
             minPlayersPerTeam: tournament.minPlayersPerTeam,
@@ -677,6 +722,10 @@ export async function createTournament(req, res) {
             },
         });
 
+        if (format === 'LIGA') {
+            await prisma.$transaction((tx) => ensureLeagueGroup(tx, tournament.id));
+        }
+
         return res.status(201).json({
             message: "Tournament created successfully.",
             tournament,
@@ -715,7 +764,10 @@ export async function createTournamentTeam(req, res) {
 			return res.status(404).json({ message: 'Tournament not found' });
 		}
 
-		if (tournament.bdsId !== req.user.id || tournament.campus !== req.user.campus) {
+		if (
+			req.user.role === 'BDS' &&
+			(tournament.bdsId !== req.user.id || tournament.campus !== req.user.campus)
+		) {
 			return res.status(403).json({ message: 'You can only manage tournaments in your campus' });
 		}
 
@@ -754,11 +806,17 @@ export async function createTournamentTeam(req, res) {
 		}
 
 		const team = await prisma.$transaction(async (tx) => {
+			let leagueGroupId = null;
+			if (tournament.format === 'LIGA') {
+				const leagueGroup = await ensureLeagueGroup(tx, tournament.id);
+				leagueGroupId = leagueGroup.id;
+			}
 			const createdTeam = await tx.team.create({
 				data: {
 					name: name.trim(),
 					logoUrl,
 					tournamentId,
+					...(leagueGroupId ? { groupId: leagueGroupId } : {}),
 				},
 			});
 
