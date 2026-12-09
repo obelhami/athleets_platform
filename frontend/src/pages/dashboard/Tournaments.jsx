@@ -3,7 +3,8 @@ import { Link, useOutletContext } from 'react-router-dom';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { CompetitionCrest } from '../../components/tournament/TournamentVisuals';
-import { createTournament, getTournaments } from '../../services/auth';
+import { createGroup, createTournament, getTournaments } from '../../services/auth';
+import { buildAutoGroupNames } from '../../utils/groupNames';
 import { canCreateTournaments, ROLES } from '../../utils/permissions';
 import {
   deriveSeasonLabel,
@@ -43,8 +44,11 @@ export function Tournaments() {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [form, setForm] = useState(() => getInitialTournament(user));
   const [creating, setCreating] = useState(false);
+  const [creatingStatus, setCreatingStatus] = useState('');
   const [formError, setFormError] = useState('');
   const [createdTournament, setCreatedTournament] = useState(null);
+  const [createdGroups, setCreatedGroups] = useState([]);
+  const [groupCreationWarning, setGroupCreationWarning] = useState('');
 
   async function loadTournaments() {
     setListError('');
@@ -69,6 +73,8 @@ export function Tournaments() {
 
     setFormError('');
     setCreatedTournament(null);
+    setCreatedGroups([]);
+    setGroupCreationWarning('');
 
     const trimmedName = form.name.trim();
     if (!trimmedName || trimmedName.length < 2) {
@@ -150,6 +156,7 @@ export function Tournaments() {
     }
 
     setCreating(true);
+    setCreatingStatus('Creating tournament...');
     try {
       const payload = {
         name: trimmedName,
@@ -164,13 +171,40 @@ export function Tournaments() {
       };
 
       const data = await createTournament(payload);
-      setCreatedTournament(data.tournament);
+      const launched = data.tournament;
+      const generatedGroups = [];
+
+      if (launched && launched.format === 'GROUPS' && Number.isInteger(launched.groupCount) && launched.groupCount > 0) {
+        const groupNames = buildAutoGroupNames(launched.groupCount);
+        for (let idx = 0; idx < groupNames.length; idx += 1) {
+          setCreatingStatus(`Creating ${groupNames[idx]} (${idx + 1}/${groupNames.length})...`);
+          try {
+            const gRes = await createGroup({
+              name: groupNames[idx],
+              tournamentId: launched.id,
+            });
+            if (gRes?.group) {
+              generatedGroups.push(gRes.group);
+            }
+          } catch (groupErr) {
+            setGroupCreationWarning(
+              `Tournament was saved, but automatic group creation stopped after ${generatedGroups.length} of ${groupNames.length} groups (${groupErr.message}). Open the tournament Groups tab to generate the remaining groups.`
+            );
+            break;
+          }
+        }
+      }
+
+      setCreatedTournament(launched);
+      setCreatedGroups(generatedGroups);
       setForm(getInitialTournament(user));
+      setShowCreateForm(false);
       await loadTournaments();
     } catch (err) {
       setFormError(err.message);
     } finally {
       setCreating(false);
+      setCreatingStatus('');
     }
   }
 
@@ -178,6 +212,16 @@ export function Tournaments() {
     formatFilter === 'ALL'
       ? tournaments
       : tournaments.filter((item) => item.format === formatFilter);
+
+  const previewGroupCount = Number(form.groupCount);
+  const previewMaxGroups = Number(form.teamCount) || 128;
+  const previewGroupNames =
+    form.format === 'GROUPS' &&
+    Number.isInteger(previewGroupCount) &&
+    previewGroupCount >= 2 &&
+    previewGroupCount <= previewMaxGroups
+      ? buildAutoGroupNames(previewGroupCount)
+      : [];
 
   return (
     <div className="space-y-6">
@@ -228,24 +272,77 @@ export function Tournaments() {
       {createdTournament && (
         <div
           role="status"
-          className="flex flex-col justify-between gap-3 rounded-2xl border border-[#94B4C1] bg-[#EAE0CF]/45 px-5 py-4 text-sm text-[#213448] sm:flex-row sm:items-center"
+          className="space-y-3 rounded-2xl border border-[#94B4C1] bg-[#EAE0CF]/45 px-5 py-4 text-sm text-[#213448]"
         >
-          <div className="min-w-0">
-            <p className="font-bold">
-              Competition &ldquo;{createdTournament.name}&rdquo; launched in{' '}
-              {createdTournament.status} status.
-            </p>
-            <p className="mt-0.5 text-xs text-[#547792]">
-              {createdTournament.campus} · {createdTournament.format} ·{' '}
-              {createdTournament.teamCount} clubs
-            </p>
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div className="min-w-0">
+              <p className="font-bold">
+                Competition &ldquo;{createdTournament.name}&rdquo; launched in{' '}
+                {createdTournament.status} status.
+              </p>
+              <p className="mt-0.5 text-xs text-[#547792]">
+                {createdTournament.campus} ·{' '}
+                {createdTournament.format === 'LIGA'
+                  ? 'Single League (LIGA)'
+                  : `Group-based (${createdTournament.groupCount || '—'} groups)`}{' '}
+                · {createdTournament.teamCount} clubs
+              </p>
+            </div>
+            <Link
+              to={`/dashboard/tournaments/${createdTournament.id}`}
+              className="inline-flex min-h-[38px] shrink-0 items-center justify-center rounded-lg bg-[#213448] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#547792]"
+            >
+              {createdTournament.format === 'LIGA'
+                ? 'Open League & Add Teams'
+                : 'Enter Competition Hub'}{' '}
+              &rarr;
+            </Link>
           </div>
-          <Link
-            to={`/dashboard/tournaments/${createdTournament.id}`}
-            className="inline-flex min-h-[38px] shrink-0 items-center justify-center rounded-lg bg-[#213448] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#547792]"
-          >
-            Enter Competition Hub &rarr;
-          </Link>
+
+          {createdTournament.format === 'LIGA' && (
+            <div className="rounded-xl border border-[#94B4C1]/50 bg-white/80 px-4 py-3 text-xs text-[#213448]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-extrabold">
+                  Single League Ready · {createdTournament.name}
+                </span>
+                <span className="rounded-full bg-[#213448] px-2.5 py-0.5 text-[10px] font-bold text-[#EAE0CF]">
+                  Team count: 0 / {createdTournament.teamCount}
+                </span>
+              </div>
+              <p className="mt-1 text-[#547792]">
+                Teams: No teams added yet. Open the league to add clubs directly — all created
+                teams will appear automatically in the league and leaderboard.
+              </p>
+            </div>
+          )}
+
+          {createdTournament.format === 'GROUPS' && createdGroups.length > 0 && (
+            <div className="rounded-xl border border-[#94B4C1]/50 bg-white/80 px-4 py-3 text-xs text-[#213448]">
+              <p className="font-extrabold">
+                {createdGroups.length} Group{createdGroups.length === 1 ? '' : 's'} Created
+                Automatically:
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {createdGroups.map((group) => (
+                  <span
+                    key={group.id}
+                    className="rounded-full border border-[#94B4C1]/60 bg-[#EAE0CF]/50 px-2.5 py-0.5 text-[11px] font-bold text-[#213448]"
+                  >
+                    {group.name}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {groupCreationWarning && (
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900"
+            >
+              {groupCreationWarning}
+            </div>
+          )}
         </div>
       )}
 
@@ -333,8 +430,8 @@ export function Tournaments() {
                   onChange={(e) => setForm((prev) => ({ ...prev, format: e.target.value }))}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#213448] focus:border-[#213448] focus:outline-none focus:ring-3 focus:ring-[#94B4C1]/35"
                 >
-                  <option value="LIGA">LIGA (Domestic League Division)</option>
-                  <option value="GROUPS">GROUPS (Group Stage + Knockout Cup)</option>
+                  <option value="LIGA">League — Single League Division (LIGA)</option>
+                  <option value="GROUPS">Group-based — Multiple Groups + Knockout (GROUPS)</option>
                 </select>
               </div>
             </div>
@@ -396,44 +493,70 @@ export function Tournaments() {
               />
             </div>
 
+            {form.format === 'LIGA' && (
+              <div className="rounded-xl border border-[#94B4C1]/60 bg-[#EAE0CF]/30 px-4 py-3 text-xs leading-relaxed text-[#213448]">
+                <span className="font-bold">Single League Format:</span> All clubs created in this
+                tournament automatically compete together in one league division. No groups are
+                required — once saved, you can immediately register clubs.
+              </div>
+            )}
+
             {form.format === 'GROUPS' && (
-              <div className="grid gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-3">
-                <Input
-                  id="groupCount"
-                  label="Group count"
-                  type="number"
-                  min={2}
-                  value={form.groupCount}
-                  onChange={(e) => setForm((prev) => ({ ...prev, groupCount: e.target.value }))}
-                  required
-                />
-                <Input
-                  id="qualifiersCount"
-                  label="Knockout qualifiers"
-                  type="number"
-                  min={1}
-                  value={form.qualifiersCount}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, qualifiersCount: e.target.value }))
-                  }
-                  required
-                />
-                <Input
-                  id="bracketLegs"
-                  label="Bracket legs (1 = Cup, 2 = Champions)"
-                  type="number"
-                  min={1}
-                  max={2}
-                  value={form.bracketLegs}
-                  onChange={(e) => setForm((prev) => ({ ...prev, bracketLegs: e.target.value }))}
-                />
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <Input
+                    id="groupCount"
+                    label="Group count"
+                    type="number"
+                    min={2}
+                    max={Number(form.teamCount) || 128}
+                    value={form.groupCount}
+                    onChange={(e) => setForm((prev) => ({ ...prev, groupCount: e.target.value }))}
+                    required
+                  />
+                  <Input
+                    id="qualifiersCount"
+                    label="Knockout qualifiers"
+                    type="number"
+                    min={1}
+                    max={Number(form.teamCount) || 128}
+                    value={form.qualifiersCount}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, qualifiersCount: e.target.value }))
+                    }
+                    required
+                  />
+                  <Input
+                    id="bracketLegs"
+                    label="Bracket legs (1 = Cup, 2 = Champions)"
+                    type="number"
+                    min={1}
+                    max={2}
+                    value={form.bracketLegs}
+                    onChange={(e) => setForm((prev) => ({ ...prev, bracketLegs: e.target.value }))}
+                  />
+                </div>
+
+                {previewGroupNames.length > 0 && (
+                  <div className="rounded-lg border border-[#94B4C1]/50 bg-white px-3.5 py-2.5 text-xs text-[#213448]">
+                    <span className="font-bold">
+                      {previewGroupNames.length} groups will be created automatically:
+                    </span>{' '}
+                    <span className="text-[#547792]">
+                      {previewGroupNames.slice(0, 8).join(', ')}
+                      {previewGroupNames.length > 8
+                        ? `, ... (+${previewGroupNames.length - 8} more)`
+                        : ''}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 
             <div className="flex flex-wrap gap-3 pt-2">
-              <div className="w-full sm:w-52">
+              <div className="w-full sm:w-56">
                 <Button type="submit" loading={creating}>
-                  {creating ? 'Creating...' : 'Launch Competition'}
+                  {creating ? creatingStatus || 'Creating...' : 'Launch Competition'}
                 </Button>
               </div>
               <div className="w-full sm:w-32">
@@ -580,7 +703,7 @@ export function Tournaments() {
                           <dd className="font-bold text-[#213448]">
                             {item.format === 'GROUPS'
                               ? `${item.groupCount || '—'} Groups · Top ${item.qualifiersCount}`
-                              : `Liga · ${item.leagueLegs} Leg${item.leagueLegs > 1 ? 's' : ''}`}
+                              : `Single League · ${item.leagueLegs} Leg${item.leagueLegs > 1 ? 's' : ''}`}
                           </dd>
                         </div>
                         <div className="min-w-0">

@@ -1,7 +1,7 @@
 import { Button } from '../Button';
 import { Input } from '../Input';
 import { canCreateGroups } from '../../utils/permissions';
-import { TeamCrest } from './TournamentVisuals';
+import { PlayerAvatar, TeamCrest } from './TournamentVisuals';
 import { GroupSelect } from './selectors/GroupSelect';
 import { TeamSelect } from './selectors/TeamSelect';
 
@@ -15,6 +15,11 @@ export function GroupsTab({
   user,
   teams,
   groups,
+  loadingGroups = false,
+  groupsError = '',
+  onRetryGroups,
+  generatingMissingGroups = false,
+  onGenerateMissingGroups,
   resolveGroupName,
   groupName,
   setGroupName,
@@ -34,65 +39,101 @@ export function GroupsTab({
   onOpenPlayer,
 }) {
   const showGroupActions = canCreateGroups(user.role);
+  const targetGroupCount = Number(tournament.groupCount) || 0;
+  const groupsComplete = targetGroupCount > 0 && groups.length >= targetGroupCount;
+  const missingGroupsCount =
+    targetGroupCount > 0 ? Math.max(0, targetGroupCount - groups.length) : 0;
   const unassignedTeams = teams.filter((t) => !t.groupId);
 
   return (
     <div className="space-y-6">
-      {/* Organizer Group Management Panel (SUPER_USER & BDS only — ZERO UUID inputs!) */}
+      {/* Organizer Group Management Panel (SUPER_USER & BDS only — auto-groups aware, ZERO UUID inputs!) */}
       {showGroupActions && (
-        <div className="grid gap-5 lg:grid-cols-2">
-          {/* Create Group */}
-          <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
-              Group Stage Setup
-            </p>
-            <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">Create Group</h3>
-            <p className="mt-1 text-xs text-[#547792]">
-              Automatically linked to{' '}
-              <span className="font-semibold text-[#213448]">{tournament.name}</span>.
-            </p>
+        <div className={`grid gap-5 ${groupsComplete ? '' : 'lg:grid-cols-2'}`}>
+          {/* Auto-Group Status or Missing Group Generator (no manual create once groupCount is reached) */}
+          {!groupsComplete && (
+            <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
+                Group Stage Setup
+              </p>
+              <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">
+                {missingGroupsCount > 0
+                  ? `Generate Missing Groups (${missingGroupsCount})`
+                  : 'Create Group'}
+              </h3>
+              <p className="mt-1 text-xs text-[#547792]">
+                {missingGroupsCount > 0
+                  ? `${groups.length} of ${targetGroupCount} configured groups exist for ${tournament.name}. Generate the remaining ${missingGroupsCount} group${missingGroupsCount === 1 ? '' : 's'} automatically.`
+                  : `Automatically linked to ${tournament.name}.`}
+              </p>
 
-            {groupFormError && (
-              <div
-                role="alert"
-                className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
-              >
-                {groupFormError}
-              </div>
-            )}
-            {groupFormSuccess && (
-              <div
-                role="status"
-                className="mt-3 rounded-xl border border-[#94B4C1] bg-[#EAE0CF]/40 px-4 py-2.5 text-sm font-medium text-[#213448]"
-              >
-                {groupFormSuccess}
-              </div>
-            )}
+              {groupFormError && (
+                <div
+                  role="alert"
+                  className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700"
+                >
+                  {groupFormError}
+                </div>
+              )}
+              {groupFormSuccess && (
+                <div
+                  role="status"
+                  className="mt-3 rounded-xl border border-[#94B4C1] bg-[#EAE0CF]/40 px-4 py-2.5 text-sm font-medium text-[#213448]"
+                >
+                  {groupFormSuccess}
+                </div>
+              )}
 
-            <form onSubmit={onCreateGroup} className="mt-4 space-y-4">
-              <Input
-                id="groups-tab-name"
-                label="Group name"
-                value={groupName}
-                onChange={(e) => setGroupName(e.target.value)}
-                placeholder="Group A"
-                required
-              />
-              <Button type="submit" loading={creatingGroup}>
-                {creatingGroup ? 'Creating group...' : 'Create Group'}
-              </Button>
-            </form>
-          </div>
+              {missingGroupsCount > 0 && onGenerateMissingGroups ? (
+                <div className="mt-4">
+                  <Button
+                    type="button"
+                    loading={generatingMissingGroups}
+                    onClick={onGenerateMissingGroups}
+                  >
+                    {generatingMissingGroups
+                      ? 'Generating groups...'
+                      : `Generate ${missingGroupsCount} Missing Group${missingGroupsCount === 1 ? '' : 's'}`}
+                  </Button>
+                </div>
+              ) : (
+                <form onSubmit={onCreateGroup} className="mt-4 space-y-4">
+                  <Input
+                    id="groups-tab-name"
+                    label="Group name"
+                    value={groupName}
+                    onChange={(e) => setGroupName(e.target.value)}
+                    placeholder="Group A"
+                    required
+                  />
+                  <Button type="submit" loading={creatingGroup}>
+                    {creatingGroup ? 'Creating group...' : 'Create Group'}
+                  </Button>
+                </form>
+              )}
+            </div>
+          )}
 
           {/* Assign Team to Group using GroupSelect + TeamSelect */}
           <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
-              Competition Draw
-            </p>
-            <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">Assign Club to Group</h3>
-            <p className="mt-1 text-xs text-[#547792]">
-              Select a group and an unassigned club by name.
-            </p>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
+                  Competition Draw
+                </p>
+                <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">
+                  Assign Club to Group
+                </h3>
+                <p className="mt-1 text-xs text-[#547792]">
+                  Select a group and an unassigned club by name.
+                </p>
+              </div>
+              {groupsComplete && (
+                <span className="rounded-full border border-[#94B4C1]/60 bg-[#EAE0CF]/50 px-3 py-1 text-[11px] font-bold text-[#213448]">
+                  All {groups.length} groups configured automatically
+                </span>
+              )}
+            </div>
 
             {assignGroupError && (
               <div
@@ -162,13 +203,34 @@ export function GroupsTab({
           </p>
         </div>
 
-        {groups.length === 0 ? (
+        {loadingGroups ? (
+          <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-8 text-sm font-semibold text-[#547792]">
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#94B4C1] border-t-[#213448]" />
+            Loading tournament groups...
+          </div>
+        ) : groupsError ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-700"
+          >
+            <span>{groupsError}</span>
+            {onRetryGroups && (
+              <button
+                type="button"
+                onClick={onRetryGroups}
+                className="text-xs font-bold underline hover:text-red-900"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        ) : groups.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
             <p className="text-sm font-bold text-[#213448]">No groups created yet</p>
             <p className="mx-auto mt-1.5 max-w-lg text-xs leading-relaxed text-[#547792]">
               {showGroupActions
-                ? 'Use the Create Group form above to set up Group A, Group B, Group C, etc. Note: the backend does not expose a GET /api/groups list endpoint yet, so groups created here are cached locally per tournament.'
-                : 'Groups will appear here once the tournament organizer runs the group stage setup.'}
+                ? 'Generate the configured groups above to begin assigning clubs to groups.'
+                : 'Groups will appear here once the tournament organizer finishes the group setup.'}
             </p>
           </div>
         ) : (
@@ -212,57 +274,103 @@ export function GroupsTab({
                           const maxPlayers = tournament.maxPlayersPerTeam || 10;
                           const isReady = count >= minPlayers;
 
+                          const members = team.members || [];
+
                           return (
                             <div
                               key={team.id}
-                              className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-1 last:pb-1"
+                              className="space-y-2 py-3 first:pt-1 last:pb-1"
                             >
-                              <div className="flex min-w-0 items-center gap-3">
-                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-xs font-extrabold text-[#213448]">
-                                  {idx + 1}
-                                </span>
-                                <TeamCrest team={team} size="sm" />
-                                <div className="min-w-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => onViewTeamRoster(team.id)}
-                                    className="block max-w-full truncate text-left text-sm font-bold text-[#213448] hover:text-[#547792]"
-                                  >
-                                    {team.name}
-                                  </button>
-                                  {captain?.user ? (
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div className="flex min-w-0 items-center gap-3">
+                                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-xs font-extrabold text-[#213448]">
+                                    {idx + 1}
+                                  </span>
+                                  <TeamCrest team={team} size="sm" />
+                                  <div className="min-w-0">
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        onOpenPlayer({
-                                          user: captain.user,
-                                          role: 'CAPTAIN',
-                                          teamName: team.name,
-                                          groupName: group.name,
-                                          joinedAt: captain.joinedAt,
-                                        })
-                                      }
-                                      className="truncate text-[11px] text-[#547792] hover:text-[#213448]"
+                                      onClick={() => onViewTeamRoster(team.id)}
+                                      className="block max-w-full truncate text-left text-sm font-bold text-[#213448] hover:text-[#547792]"
                                     >
-                                      Captain: {captain.user.firstName} {captain.user.lastName}
+                                      {team.name}
                                     </button>
-                                  ) : (
-                                    <p className="text-[11px] text-[#547792]">Captain unassigned</p>
-                                  )}
+                                    {captain?.user ? (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onOpenPlayer({
+                                            user: captain.user,
+                                            role: 'CAPTAIN',
+                                            teamName: team.name,
+                                            groupName: group.name,
+                                            joinedAt: captain.joinedAt,
+                                          })
+                                        }
+                                        className="truncate text-[11px] text-[#547792] hover:text-[#213448]"
+                                      >
+                                        Captain: {captain.user.firstName} {captain.user.lastName}
+                                      </button>
+                                    ) : (
+                                      <p className="text-[11px] text-[#547792]">Captain unassigned</p>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="flex shrink-0 items-center gap-2">
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                                      isReady
+                                        ? 'border border-emerald-200 bg-emerald-50 text-emerald-800'
+                                        : 'bg-[#EAE0CF]/60 text-[#213448]'
+                                    }`}
+                                  >
+                                    {count}/{maxPlayers}
+                                  </span>
                                 </div>
                               </div>
 
-                              <div className="flex shrink-0 items-center gap-2">
-                                <span
-                                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                                    isReady
-                                      ? 'border border-emerald-200 bg-emerald-50 text-emerald-800'
-                                      : 'bg-[#EAE0CF]/60 text-[#213448]'
-                                  }`}
-                                >
-                                  {count}/{maxPlayers}
-                                </span>
-                              </div>
+                              {members.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5 pl-9">
+                                  {members.slice(0, 6).map((member) => {
+                                    const p = member.user;
+                                    return (
+                                      <button
+                                        key={member.id || member.userId}
+                                        type="button"
+                                        onClick={() =>
+                                          onOpenPlayer({
+                                            user: p,
+                                            role: member.role,
+                                            teamName: team.name,
+                                            groupName: group.name,
+                                            joinedAt: member.joinedAt,
+                                          })
+                                        }
+                                        className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-200 bg-slate-50 py-0.5 pl-0.5 pr-2 text-[10px] font-semibold text-[#213448] transition hover:border-[#547792] hover:bg-white"
+                                      >
+                                        <PlayerAvatar player={p} size="xs" />
+                                        <span className="truncate">
+                                          {p?.intraLogin
+                                            ? `@${p.intraLogin}`
+                                            : `${p?.firstName || ''} ${p?.lastName || ''}`.trim() ||
+                                              'Player'}
+                                        </span>
+                                        {member.role === 'CAPTAIN' && (
+                                          <span className="rounded bg-[#213448] px-1 text-[8px] font-bold text-[#EAE0CF]">
+                                            C
+                                          </span>
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                  {members.length > 6 && (
+                                    <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-[#547792]">
+                                      +{members.length - 6} more
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           );
                         })}

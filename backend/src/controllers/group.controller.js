@@ -40,6 +40,12 @@ export async function createGroup(req, res) {
             });
         }
 
+        if (tournament.format === 'LIGA') {
+            return res.status(400).json({
+                message: 'Groups are not used in League (LIGA) tournaments. All teams belong directly to the single league.',
+            });
+        }
+
         // 4. Create group
         const group = await prisma.group.create({
             data: {
@@ -95,6 +101,7 @@ export async function addTeamToGroup(req, res) {
                         id: true,
                         bdsId: true,
                         campus: true,
+                        format: true,
                     },
                 },
             },
@@ -112,6 +119,12 @@ export async function addTeamToGroup(req, res) {
         ) {
             return res.status(403).json({
                 message: 'You are not allowed to manage teams in this tournament group.',
+            });
+        }
+
+        if (group.tournament.format === 'LIGA') {
+            return res.status(400).json({
+                message: 'Teams in a League (LIGA) tournament belong directly to the single league and cannot be assigned to groups.',
             });
         }
 

@@ -55,6 +55,18 @@ export function isTeamCaptainForUser(team, user) {
   );
 }
 
+export function isPlayerInTeam(team, user) {
+  if (!team || !user || user.role !== ROLES.PLAYER) return false;
+  return (team.members || []).some(
+    (member) => member.user?.id === user.id || member.userId === user.id
+  );
+}
+
+export function findPlayerTeamForUser(teams, user) {
+  if (!Array.isArray(teams) || !user || user.role !== ROLES.PLAYER) return null;
+  return teams.find((team) => isPlayerInTeam(team, user)) || null;
+}
+
 export function findCaptainTeamForUser(teams, user) {
   if (!Array.isArray(teams) || !user || user.role !== ROLES.PLAYER) return null;
   return teams.find((team) => isTeamCaptainForUser(team, user)) || null;

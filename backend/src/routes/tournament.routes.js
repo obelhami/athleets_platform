@@ -2,6 +2,10 @@ import { Router } from 'express';
 import { authenticate, authorize } from '../middlewares/auth.middleware.js';
 import {
 	getTournaments,
+	getTournamentGroups,
+	getTournamentTeams,
+	getTournamentPlayers,
+	getTournamentMatches,
 	createTournament,
 	createTournamentTeam,
 	assignTeamCaptain,
@@ -17,12 +21,23 @@ import {
 	respondToInvite,
 } from '../controllers/market.controller.js';
 import { getEligiblePlayers } from '../controllers/eligiblePlayers.controller.js';
+import { generateTournamentFixtures } from '../controllers/match.controller.js';
 
 const router = Router();
 
 // Tournament listing & creation
 router.get('/', authenticate, getTournaments);
 router.post('/', authenticate, authorize('BDS', 'SUPER_USER'), createTournament);
+router.get('/:tournamentId/groups', authenticate, getTournamentGroups);
+router.get('/:tournamentId/teams', authenticate, getTournamentTeams);
+router.get('/:tournamentId/players', authenticate, getTournamentPlayers);
+router.get('/:tournamentId/matches', authenticate, getTournamentMatches);
+router.post(
+	'/:tournamentId/matches/generate',
+	authenticate,
+	authorize('BDS', 'SUPER_USER'),
+	generateTournamentFixtures
+);
 router.post('/:tournamentId/teams', authenticate, authorize('BDS', 'SUPER_USER'), createTournamentTeam);
 router.put('/:tournamentId/teams/:teamId/captain', authenticate, authorize('BDS', 'SUPER_USER'), assignTeamCaptain);
 router.patch('/:tournamentId/market', authenticate, authorize('BDS', 'SUPER_USER'), updateTournamentMarket);

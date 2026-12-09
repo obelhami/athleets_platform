@@ -1,8 +1,25 @@
 import { prisma } from '../lib/prisma.js';
+import { formatMatchResponse } from '../utils/fixtureGenerator.js';
 
 const VALID_FORMATS = ['LIGA', 'GROUPS'];
 const VALID_DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
 const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const SAFE_PLAYER_SELECT = {
+    id: true,
+    firstName: true,
+    lastName: true,
+    intraLogin: true,
+    avatarUrl: true,
+    campus: true,
+};
+
+function validateTournamentIdParam(rawId) {
+    if (typeof rawId !== 'string') return null;
+    const trimmed = rawId.trim();
+    return UUID_REGEX.test(trimmed) ? trimmed : null;
+}
 
 function parseIntegerField(value, fieldName, { min = 0, max = Number.MAX_SAFE_INTEGER, defaultValue } = {}) {
     if (value === undefined || value === null || value === '') {
@@ -73,6 +90,408 @@ export async function getTournaments(req, res) {
         return res.status(500).json({
             message: 'Failed to fetch tournaments.',
         });
+    }
+}
+
+function canViewTournament(user, tournament) {
+    if (!user || !tournament) return false;
+    if (user.role === 'SUPER_USER') return true;
+    if (user.role === 'BDS') {
+        return (
+            tournament.bdsId === user.id ||
+            (Boolean(user.campus) && tournament.campus === user.campus)
+        );
+    }
+    if (user.role === 'PLAYER') {
+        return (
+            Boolean(user.campus) &&
+            tournament.campus === user.campus &&
+            ['REGISTRATION', 'ONGOING', 'COMPLETED'].includes(tournament.status)
+        );
+    }
+    return false;
+}
+
+/**
+ * GET /api/tournaments/:tournamentId/groups
+ * Lists all groups belonging to a tournament along with their assigned teams and rosters.
+ * For LIGA tournaments, returns an empty groups array without fabricating groups.
+ */
+export async function getTournamentGroups(req, res) {
+    try {
+        const tournamentId = validateTournamentIdParam(req.params.tournamentId);
+        if (!tournamentId) {
+            return res.status(400).json({ message: 'Invalid tournament ID.' });
+        }
+
+        const tournament = await prisma.tournament.findUnique({
+            where: { id: tournamentId },
+            select: {
+                id: true,
+                name: true,
+                campus: true,
+                format: true,
+                status: true,
+                bdsId: true,
+                groupCount: true,
+                minPlayersPerTeam: true,
+                maxPlayersPerTeam: true,
+            },
+        });
+
+        if (!tournament) {
+            return res.status(404).json({ message: 'Tournament not found.' });
+        }
+
+        if (!canViewTournament(req.user, tournament)) {
+            return res.status(403).json({
+                message: 'You are not allowed to view groups for this tournament.',
+            });
+        }
+
+        if (tournament.format === 'LIGA') {
+            return res.status(200).json({
+                tournamentId: tournament.id,
+                format: tournament.format,
+                groupCount: null,
+                groups: [],
+            });
+        }
+
+        const groups = await prisma.group.findMany({
+            where: { tournamentId: tournament.id },
+            orderBy: { name: 'asc' },
+            include: {
+                _count: {
+                    select: {
+                        teams: true,
+                    },
+                },
+                teams: {
+                    orderBy: { createdAt: 'asc' },
+                    include: {
+                        members: {
+                            orderBy: [
+                                { role: 'asc' },
+                                { joinedAt: 'asc' },
+                            ],
+                            select: {
+                                id: true,
+                                role: true,
+                                userId: true,
+                                joinedAt: true,
+                                user: {
+                                    select: SAFE_PLAYER_SELECT,
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        });
+
+        const formattedGroups = groups.map((group) => ({
+            id: group.id,
+            name: group.name,
+            tournamentId: group.tournamentId,
+            teamCount: group._count?.teams ?? group.teams.length,
+            teams: group.teams.map((team) => ({
+                id: team.id,
+                name: team.name,
+                logoUrl: team.logoUrl,
+                tournamentId: team.tournamentId,
+                groupId: team.groupId,
+                createdAt: team.createdAt,
+                rosterCount: team.members.length,
+                minPlayersPerTeam: tournament.minPlayersPerTeam,
+                maxPlayersPerTeam: tournament.maxPlayersPerTeam,
+                isReadyForDraw: team.members.length >= tournament.minPlayersPerTeam,
+                members: team.members,
+            })),
+        }));
+
+        return res.status(200).json({
+            tournamentId: tournament.id,
+            format: tournament.format,
+            groupCount: tournament.groupCount,
+            groups: formattedGroups,
+        });
+    } catch (error) {
+        console.error('Get tournament groups error:', error);
+        return res.status(500).json({ message: 'Failed to fetch tournament groups.' });
+    }
+}
+
+/**
+ * GET /api/tournaments/:tournamentId/teams
+ * Lists all teams belonging to a tournament (single league or group-based) with rosters.
+ */
+export async function getTournamentTeams(req, res) {
+    try {
+        const tournamentId = validateTournamentIdParam(req.params.tournamentId);
+        if (!tournamentId) {
+            return res.status(400).json({ message: 'Invalid tournament ID.' });
+        }
+
+        const tournament = await prisma.tournament.findUnique({
+            where: { id: tournamentId },
+            select: {
+                id: true,
+                name: true,
+                campus: true,
+                format: true,
+                status: true,
+                bdsId: true,
+                minPlayersPerTeam: true,
+                maxPlayersPerTeam: true,
+            },
+        });
+
+        if (!tournament) {
+            return res.status(404).json({ message: 'Tournament not found.' });
+        }
+
+        if (!canViewTournament(req.user, tournament)) {
+            return res.status(403).json({
+                message: 'You are not allowed to view teams for this tournament.',
+            });
+        }
+
+        const isLeague = tournament.format === 'LIGA';
+
+        const teams = await prisma.team.findMany({
+            where: { tournamentId: tournament.id },
+            orderBy: { createdAt: 'asc' },
+            include: {
+                group: {
+                    select: {
+                        id: true,
+                        name: true,
+                    },
+                },
+                members: {
+                    orderBy: [
+                        { role: 'asc' },
+                        { joinedAt: 'asc' },
+                    ],
+                    select: {
+                        id: true,
+                        role: true,
+                        userId: true,
+                        joinedAt: true,
+                        user: {
+                            select: SAFE_PLAYER_SELECT,
+                        },
+                    },
+                },
+            },
+        });
+
+        const formattedTeams = teams.map((team) => ({
+            id: team.id,
+            name: team.name,
+            logoUrl: team.logoUrl,
+            tournamentId: team.tournamentId,
+            groupId: isLeague ? null : team.groupId,
+            group: isLeague ? null : team.group,
+            createdAt: team.createdAt,
+            rosterCount: team.members.length,
+            minPlayersPerTeam: tournament.minPlayersPerTeam,
+            maxPlayersPerTeam: tournament.maxPlayersPerTeam,
+            isReadyForDraw: team.members.length >= tournament.minPlayersPerTeam,
+            members: team.members,
+        }));
+
+        return res.status(200).json({
+            tournamentId: tournament.id,
+            format: tournament.format,
+            teams: formattedTeams,
+        });
+    } catch (error) {
+        console.error('Get tournament teams error:', error);
+        return res.status(500).json({ message: 'Failed to fetch tournament teams.' });
+    }
+}
+
+/**
+ * GET /api/tournaments/:tournamentId/players
+ * Lists confirmed players (TeamMember rows) participating in a specific tournament.
+ * Excludes pending invites and unrelated platform users, and deduplicates by user ID.
+ */
+export async function getTournamentPlayers(req, res) {
+    try {
+        const tournamentId = validateTournamentIdParam(req.params.tournamentId);
+        if (!tournamentId) {
+            return res.status(400).json({ message: 'Invalid tournament ID.' });
+        }
+
+        const tournament = await prisma.tournament.findUnique({
+            where: { id: tournamentId },
+            select: {
+                id: true,
+                campus: true,
+                format: true,
+                status: true,
+                bdsId: true,
+            },
+        });
+
+        if (!tournament) {
+            return res.status(404).json({ message: 'Tournament not found.' });
+        }
+
+        if (!canViewTournament(req.user, tournament)) {
+            return res.status(403).json({
+                message: 'You are not allowed to view players for this tournament.',
+            });
+        }
+
+        const isLeague = tournament.format === 'LIGA';
+
+        const memberships = await prisma.teamMember.findMany({
+            where: { tournamentId: tournament.id },
+            orderBy: [
+                { team: { name: 'asc' } },
+                { role: 'asc' },
+                { joinedAt: 'asc' },
+            ],
+            select: {
+                id: true,
+                role: true,
+                userId: true,
+                teamId: true,
+                joinedAt: true,
+                user: {
+                    select: SAFE_PLAYER_SELECT,
+                },
+                team: {
+                    select: {
+                        id: true,
+                        name: true,
+                        groupId: true,
+                        group: {
+                            select: {
+                                id: true,
+                                name: true,
+                            },
+                        },
+                    },
+                },
+            },
+        });
+
+        const seenUserIds = new Set();
+        const players = [];
+
+        for (const membership of memberships) {
+            const playerId = membership.user?.id || membership.userId;
+            if (!playerId || seenUserIds.has(playerId)) continue;
+            seenUserIds.add(playerId);
+
+            players.push({
+                id: playerId,
+                memberId: membership.id,
+                firstName: membership.user?.firstName || '',
+                lastName: membership.user?.lastName || '',
+                intraLogin: membership.user?.intraLogin || null,
+                avatarUrl: membership.user?.avatarUrl || null,
+                campus: membership.user?.campus || null,
+                role: membership.role,
+                joinedAt: membership.joinedAt,
+                teamId: membership.team?.id || membership.teamId,
+                teamName: membership.team?.name || '',
+                groupId: isLeague ? null : (membership.team?.group?.id || membership.team?.groupId || null),
+                groupName: isLeague ? null : (membership.team?.group?.name || null),
+            });
+        }
+
+        return res.status(200).json({
+            tournamentId: tournament.id,
+            format: tournament.format,
+            players,
+        });
+    } catch (error) {
+        console.error('Get tournament players error:', error);
+        return res.status(500).json({ message: 'Failed to fetch tournament players.' });
+    }
+}
+
+/**
+ * GET /api/tournaments/:tournamentId/matches
+ * Lists all real matches recorded for a tournament.
+ */
+export async function getTournamentMatches(req, res) {
+    try {
+        const tournamentId = validateTournamentIdParam(req.params.tournamentId);
+        if (!tournamentId) {
+            return res.status(400).json({ message: 'Invalid tournament ID.' });
+        }
+
+        const tournament = await prisma.tournament.findUnique({
+            where: { id: tournamentId },
+            select: {
+                id: true,
+                campus: true,
+                format: true,
+                status: true,
+                leagueLegs: true,
+                groupCount: true,
+                bdsId: true,
+            },
+        });
+
+        if (!tournament) {
+            return res.status(404).json({ message: 'Tournament not found.' });
+        }
+
+        if (!canViewTournament(req.user, tournament)) {
+            return res.status(403).json({
+                message: 'You are not allowed to view matches for this tournament.',
+            });
+        }
+
+        const matches = await prisma.match.findMany({
+            where: { tournamentId },
+            orderBy: [
+                { legNumber: 'asc' },
+                { roundNumber: 'asc' },
+                { scheduledAt: 'asc' },
+                { createdAt: 'asc' },
+            ],
+            include: {
+                homeTeam: {
+                    select: {
+                        id: true,
+                        name: true,
+                        logoUrl: true,
+                    },
+                },
+                awayTeam: {
+                    select: {
+                        id: true,
+                        name: true,
+                        logoUrl: true,
+                    },
+                },
+                group: {
+                    select: {
+                        id: true,
+                        name: true,
+                    },
+                },
+            },
+        });
+
+        return res.status(200).json({
+            tournamentId: tournament.id,
+            format: tournament.format,
+            leagueLegs: tournament.leagueLegs,
+            groupCount: tournament.groupCount,
+            matches: matches.map(formatMatchResponse),
+        });
+    } catch (error) {
+        console.error('Get tournament matches error:', error);
+        return res.status(500).json({ message: 'Failed to fetch tournament matches.' });
     }
 }
 

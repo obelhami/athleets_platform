@@ -190,12 +190,12 @@ export function TournamentHeader({
                   Format
                 </p>
                 <p className="mt-0.5 text-base font-extrabold text-[#EAE0CF]">
-                  {tournament.format}
+                  {tournament.format === 'LIGA' ? 'LEAGUE' : tournament.format}
                 </p>
                 <p className="mt-0.5 text-[10px] text-[#94B4C1]">
                   {tournament.format === 'GROUPS'
                     ? `${tournament.groupCount || 0} groups`
-                    : `${tournament.leagueLegs} leg${tournament.leagueLegs > 1 ? 's' : ''}`}
+                    : `Single League · ${tournament.leagueLegs} leg${tournament.leagueLegs > 1 ? 's' : ''}`}
                 </p>
               </div>
 
