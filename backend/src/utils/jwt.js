@@ -5,6 +5,7 @@ const DEFAULT_ACCESS_MS = 15 * 60 * 1000;
 const DEFAULT_REFRESH_MS = 7 * 24 * 60 * 60 * 1000;
 const JWT_ISSUER = 'athleets-api';
 const JWT_AUDIENCE = 'athleets-client';
+const JWT_ALGORITHM = 'HS256';
 
 function getAccessSecret() {
 	const secret = process.env.JWT_ACCESS_SECRET;
@@ -70,10 +71,12 @@ export function signAccessToken(account) {
 			sub: account.id,
 			role: account.role,
 			campus: account.campus ?? null,
+			tv: Number.isInteger(account.tokenVersion) ? account.tokenVersion : 0,
 			type: 'access',
 		},
 		getAccessSecret(),
 		{
+			algorithm: JWT_ALGORITHM,
 			expiresIn: expiresInSeconds,
 			issuer: JWT_ISSUER,
 			audience: JWT_AUDIENCE,
@@ -83,6 +86,7 @@ export function signAccessToken(account) {
 
 export function verifyAccessToken(token) {
 	const payload = jwt.verify(token, getAccessSecret(), {
+		algorithms: [JWT_ALGORITHM],
 		issuer: JWT_ISSUER,
 		audience: JWT_AUDIENCE,
 	});
@@ -101,12 +105,14 @@ export function signRefreshToken(account, { familyId } = {}) {
 	const token = jwt.sign(
 		{
 			sub: account.id,
+			tv: Number.isInteger(account.tokenVersion) ? account.tokenVersion : 0,
 			type: 'refresh',
 			jti,
 			fid,
 		},
 		getRefreshSecret(),
 		{
+			algorithm: JWT_ALGORITHM,
 			expiresIn: expiresInSeconds,
 			issuer: JWT_ISSUER,
 			audience: JWT_AUDIENCE,
@@ -123,6 +129,7 @@ export function signRefreshToken(account, { familyId } = {}) {
 
 export function verifyRefreshToken(token) {
 	const payload = jwt.verify(token, getRefreshSecret(), {
+		algorithms: [JWT_ALGORITHM],
 		issuer: JWT_ISSUER,
 		audience: JWT_AUDIENCE,
 	});

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Input } from '../../Input';
-import { PlayerAvatar, TeamCrest } from '../TournamentVisuals';
+import { TeamCrest } from '../TournamentVisuals';
+import { FootballPlayerCard } from '../FootballPlayerCard';
 
 function getTeamCaptainMember(team) {
   return (team?.members || []).find((m) => m.role === 'CAPTAIN') || null;
@@ -18,6 +19,8 @@ export function PlayerTeamsSection({
   initialExpandedTeamId = '',
   onOpenMyTeam,
   onOpenPlayer,
+  playerStatsById = {},
+  playerCardThemesById = {},
 }) {
   const isLeague = tournament.format === 'LIGA';
   const [searchQuery, setSearchQuery] = useState('');
@@ -128,16 +131,15 @@ export function PlayerTeamsSection({
             return (
               <article
                 key={team.id}
-                className={`flex flex-col justify-between overflow-hidden rounded-2xl border bg-white shadow-2xs transition ${
-                  isMine
-                    ? 'border-[#213448] ring-2 ring-[#94B4C1]/50'
-                    : 'border-slate-200 hover:border-[#547792] hover:shadow-md'
-                }`}
+                className={`flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border bg-white shadow-2xs transition ${isMine
+                  ? 'border-[#213448] ring-2 ring-[#94B4C1]/50'
+                  : 'border-slate-200 hover:border-[#547792] hover:shadow-md'
+                  }`}
               >
                 {/* Club Dark Navy Banner */}
                 <div className={`relative px-5 pb-4 pt-4 text-white ${theme.heroBg}`}>
                   <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${theme.heroAccentBar}`} />
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2.5 sm:flex-nowrap sm:gap-3">
                     <div className="flex min-w-0 items-center gap-3">
                       <TeamCrest team={team} size="md" />
                       <div className="min-w-0">
@@ -166,11 +168,10 @@ export function PlayerTeamsSection({
                     </div>
 
                     <span
-                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
-                        isReady
-                          ? 'border-emerald-300/60 bg-emerald-500/20 text-emerald-100'
-                          : 'border-[#EAE0CF]/40 bg-white/10 text-[#EAE0CF]'
-                      }`}
+                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${isReady
+                        ? 'border-emerald-300/60 bg-emerald-500/20 text-emerald-100'
+                        : 'border-[#EAE0CF]/40 bg-white/10 text-[#EAE0CF]'
+                        }`}
                     >
                       {isReady ? 'Ready' : 'Building'}
                     </span>
@@ -197,36 +198,39 @@ export function PlayerTeamsSection({
                     </div>
 
                     {/* Captain Card */}
-                    <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#547792]">
+                    <div>
+                      <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#547792]">
                         Team Captain
                       </p>
                       {captain?.user ? (
-                        <button
-                          type="button"
+                        <FootballPlayerCard
+                          variant="compact"
+                          theme={
+                            captain.user.id ? playerCardThemesById[captain.user.id] || 'elite' : 'elite'
+                          }
+                          player={captain.user}
+                          role="CAPTAIN"
+                          team={team}
+                          stats={captain.user.id ? playerStatsById[captain.user.id] || null : null}
                           onClick={() =>
                             onOpenPlayer({
                               user: captain.user,
                               role: 'CAPTAIN',
+                              team,
                               teamName: team.name,
                               groupName,
                               joinedAt: captain.joinedAt,
+                              stats: captain.user.id ? playerStatsById[captain.user.id] || null : null,
+                              cardTheme: captain.user.id
+                                ? playerCardThemesById[captain.user.id] || 'elite'
+                                : 'elite',
                             })
                           }
-                          className="mt-2 flex w-full items-center gap-2.5 text-left transition hover:opacity-85"
-                        >
-                          <PlayerAvatar player={captain.user} size="sm" />
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-bold text-[#213448]">
-                              {captain.user.firstName} {captain.user.lastName}
-                            </p>
-                            <p className="truncate font-mono text-[11px] text-[#547792]">
-                              {captain.user.intraLogin ? `@${captain.user.intraLogin}` : ''}
-                            </p>
-                          </div>
-                        </button>
+                        />
                       ) : (
-                        <p className="mt-1 text-xs text-[#547792]">Captain not yet assigned</p>
+                        <p className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5 text-xs text-[#547792]">
+                          Captain not yet assigned
+                        </p>
                       )}
                     </div>
 
@@ -250,51 +254,36 @@ export function PlayerTeamsSection({
                       {members.length === 0 ? (
                         <p className="mt-1.5 text-xs text-[#547792]">No players on roster yet.</p>
                       ) : (
-                        <div className="mt-2 space-y-1.5">
+                        <div className="mt-2 space-y-2">
                           {(isExpanded ? members : members.slice(0, 4)).map((member) => {
                             const p = member.user;
+                            const uid = p?.id || member.userId;
+                            const memberStats = uid ? playerStatsById[uid] || null : null;
+                            const memberCardTheme = uid
+                              ? playerCardThemesById[uid] || 'elite'
+                              : 'elite';
                             return (
-                              <button
-                                key={member.id || member.userId}
-                                type="button"
+                              <FootballPlayerCard
+                                key={member.id || uid}
+                                variant="compact"
+                                theme={memberCardTheme}
+                                player={p}
+                                role={member.role}
+                                team={team}
+                                stats={memberStats}
                                 onClick={() =>
                                   onOpenPlayer({
                                     user: p,
                                     role: member.role,
+                                    team,
                                     teamName: team.name,
                                     groupName,
                                     joinedAt: member.joinedAt,
+                                    stats: memberStats,
+                                    cardTheme: memberCardTheme,
                                   })
                                 }
-                                className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-left transition hover:border-[#94B4C1] hover:bg-white"
-                              >
-                                <div className="flex min-w-0 items-center gap-2">
-                                  <PlayerAvatar player={p} size="xs" />
-                                  <div className="min-w-0">
-                                    <p className="truncate text-xs font-bold text-[#213448]">
-                                      {p
-                                        ? `${p.firstName || ''} ${p.lastName || ''}`.trim() ||
-                                          p.intraLogin ||
-                                          'Player'
-                                        : 'Player'}
-                                    </p>
-                                    {p?.intraLogin && (
-                                      <p className="truncate font-mono text-[10px] text-[#547792]">
-                                        @{p.intraLogin}
-                                      </p>
-                                    )}
-                                  </div>
-                                </div>
-                                <span
-                                  className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold ${
-                                    member.role === 'CAPTAIN'
-                                      ? 'bg-[#213448] text-[#EAE0CF]'
-                                      : 'bg-slate-200/70 text-[#547792]'
-                                  }`}
-                                >
-                                  {member.role}
-                                </span>
-                              </button>
+                              />
                             );
                           })}
                         </div>

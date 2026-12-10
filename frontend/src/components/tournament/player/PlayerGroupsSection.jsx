@@ -131,7 +131,7 @@ export function PlayerGroupsSection({
                       </div>
 
                       {members.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pl-9">
+                        <div className="flex flex-wrap gap-1.5 sm:pl-9">
                           {members.slice(0, 6).map((member) => {
                             const p = member.user;
                             return (
@@ -259,7 +259,7 @@ export function PlayerGroupsSection({
             return (
               <section
                 key={group.id}
-                className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs"
+                className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs"
               >
                 <div
                   className={`flex items-center justify-between gap-3 px-5 py-3.5 text-white ${theme.groupHeaderBg}`}
@@ -348,7 +348,7 @@ export function PlayerGroupsSection({
                             </div>
 
                             {members.length > 0 && (
-                              <div className="flex flex-wrap gap-1.5 pl-9">
+                              <div className="flex flex-wrap gap-1.5 sm:pl-9">
                                 {members.slice(0, 5).map((member) => {
                                   const p = member.user;
                                   return (

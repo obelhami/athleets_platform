@@ -7,6 +7,15 @@ import {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const VALID_MATCH_STAGES = [
+  'LIGA',
+  'GROUP',
+  'ROUND_OF_16',
+  'QUARTER_FINAL',
+  'SEMI_FINAL',
+  'PLAYOFF',
+  'FINAL',
+];
 const VALID_EVENT_TYPES = ['GOAL', 'PENALTY_GOAL', 'OWN_GOAL', 'YELLOW_CARD', 'RED_CARD'];
 const GOAL_EVENT_TYPES = ['GOAL', 'PENALTY_GOAL', 'OWN_GOAL'];
 const ASSIST_ALLOWED_TYPES = ['GOAL', 'PENALTY_GOAL'];
@@ -132,7 +141,7 @@ function canViewTournament(user, tournament) {
     return (
       Boolean(user.campus) &&
       tournament.campus === user.campus &&
-      ['REGISTRATION', 'ONGOING', 'COMPLETED'].includes(tournament.status)
+      ['REGISTRATION', 'READY_TO_START', 'ONGOING', 'COMPLETED'].includes(tournament.status)
     );
   }
   return false;
@@ -199,16 +208,23 @@ export async function createMatch(req, res) {
       scheduledAt,
     } = req.body;
 
-    // 1. Validate required fields
+    // 1. Validate required fields & formats
     if (
-      !tournamentId ||
+      !validateUuid(tournamentId) ||
       !stage ||
+      !VALID_MATCH_STAGES.includes(stage) ||
       !roundNumber ||
-      !homeTeamId ||
-      !awayTeamId
+      !validateUuid(homeTeamId) ||
+      !validateUuid(awayTeamId)
     ) {
       return res.status(400).json({
-        message: 'Tournament, stage, round, home team and away team are required.',
+        message: 'Valid tournamentId, stage, roundNumber, homeTeamId, and awayTeamId are required.',
+      });
+    }
+
+    if (groupId !== undefined && groupId !== null && groupId !== '' && !validateUuid(groupId)) {
+      return res.status(400).json({
+        message: 'Invalid groupId.',
       });
     }
 
@@ -695,7 +711,7 @@ export async function getMatches(req, res) {
       }
       where.tournament = {
         campus: req.user.campus,
-        status: { in: ['REGISTRATION', 'ONGOING', 'COMPLETED'] },
+        status: { in: ['REGISTRATION', 'READY_TO_START', 'ONGOING', 'COMPLETED'] },
       };
     }
 
@@ -817,6 +833,12 @@ export async function startMatch(req, res) {
     if (!canManageTournamentMatches(req.user, existing.tournament)) {
       return res.status(403).json({
         message: 'You are not authorized to start this match.',
+      });
+    }
+
+    if (existing.tournament?.status !== 'ONGOING') {
+      return res.status(400).json({
+        message: 'Cannot start this match because its tournament is not in progress.',
       });
     }
 
@@ -999,9 +1021,19 @@ export async function addMatchEvent(req, res) {
         allEvents
       );
 
+      const matchUpdateData = { homeScore, awayScore };
+      if (match.status === 'FINISHED') {
+        matchUpdateData.winnerTeamId =
+          homeScore > awayScore
+            ? match.homeTeamId
+            : awayScore > homeScore
+              ? match.awayTeamId
+              : null;
+      }
+
       const updatedMatch = await tx.match.update({
         where: { id: match.id },
-        data: { homeScore, awayScore },
+        data: matchUpdateData,
         include: MATCH_DETAIL_INCLUDE,
       });
 
@@ -1024,6 +1056,337 @@ export async function addMatchEvent(req, res) {
   } catch (error) {
     console.error('ADD MATCH EVENT ERROR:', error);
     return res.status(500).json({ message: 'Failed to record match event.' });
+  }
+}
+
+/**
+ * PATCH /api/matches/:matchId/events/:eventId
+ * Updates an existing MatchEvent while the match is LIVE or FINISHED, validates team/player/assist
+ * membership, and atomically recalculates homeScore, awayScore (and winnerTeamId when FINISHED)
+ * from all persisted events without altering match status.
+ */
+export async function updateMatchEvent(req, res) {
+  try {
+    const matchId = validateUuid(req.params.matchId);
+    if (!matchId) {
+      return res.status(400).json({ message: 'Invalid match ID.' });
+    }
+
+    const eventId = validateUuid(req.params.eventId);
+    if (!eventId) {
+      return res.status(400).json({ message: 'Invalid event ID.' });
+    }
+
+    const match = await prisma.match.findUnique({
+      where: { id: matchId },
+      include: {
+        tournament: {
+          select: {
+            id: true,
+            campus: true,
+            bdsId: true,
+            format: true,
+            status: true,
+          },
+        },
+      },
+    });
+
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found.' });
+    }
+
+    if (!canManageTournamentMatches(req.user, match.tournament)) {
+      return res.status(403).json({
+        message: 'You are not authorized to edit events for this match.',
+      });
+    }
+
+    if (!['LIVE', 'FINISHED'].includes(match.status)) {
+      return res.status(400).json({
+        message: 'Match events can only be edited when the match status is LIVE or FINISHED.',
+      });
+    }
+
+    const existingEvent = await prisma.matchEvent.findFirst({
+      where: {
+        id: eventId,
+        matchId: match.id,
+      },
+    });
+
+    if (!existingEvent) {
+      return res.status(404).json({
+        message: 'Match event not found in this match.',
+      });
+    }
+
+    const body = req.body || {};
+    const nextType = body.type !== undefined ? body.type : existingEvent.type;
+    const nextTeamIdRaw = body.teamId !== undefined ? body.teamId : existingEvent.teamId;
+    const nextPlayerIdRaw = body.playerId !== undefined ? body.playerId : existingEvent.playerId;
+
+    if (!nextType || !VALID_EVENT_TYPES.includes(nextType)) {
+      return res.status(400).json({
+        message: `Event type must be one of: ${VALID_EVENT_TYPES.join(', ')}.`,
+      });
+    }
+
+    const validTeamId = validateUuid(nextTeamIdRaw);
+    if (!validTeamId) {
+      return res.status(400).json({ message: 'A valid teamId is required.' });
+    }
+
+    if (validTeamId !== match.homeTeamId && validTeamId !== match.awayTeamId) {
+      return res.status(400).json({
+        message: 'Selected team is not playing in this match.',
+      });
+    }
+
+    const validPlayerId = validateUuid(nextPlayerIdRaw);
+    if (!validPlayerId) {
+      return res.status(400).json({ message: 'A valid playerId is required.' });
+    }
+
+    let validAssistPlayerId = null;
+    const rawAssist =
+      body.assistPlayerId !== undefined ? body.assistPlayerId : existingEvent.assistPlayerId;
+
+    if (rawAssist !== undefined && rawAssist !== null && String(rawAssist).trim() !== '') {
+      if (!ASSIST_ALLOWED_TYPES.includes(nextType)) {
+        // Automatically clear assist if switching a goal to OWN_GOAL or a card without explicit invalid assist
+        if (body.assistPlayerId !== undefined && body.assistPlayerId !== null && String(body.assistPlayerId).trim() !== '') {
+          return res.status(400).json({
+            message: `Assists can only be recorded for ${ASSIST_ALLOWED_TYPES.join(' or ')} events.`,
+          });
+        }
+        validAssistPlayerId = null;
+      } else {
+        validAssistPlayerId = validateUuid(String(rawAssist));
+        if (!validAssistPlayerId) {
+          return res.status(400).json({ message: 'Invalid assistPlayerId.' });
+        }
+        if (validAssistPlayerId === validPlayerId) {
+          return res.status(400).json({
+            message: 'A player cannot assist their own goal.',
+          });
+        }
+      }
+    }
+
+    let resolvedMinute = existingEvent.minute;
+    if (body.minute !== undefined) {
+      if (body.minute === null || String(body.minute).trim() === '') {
+        resolvedMinute = null;
+      } else {
+        const parsedMinute = Number(body.minute);
+        if (!Number.isInteger(parsedMinute) || parsedMinute < 0 || parsedMinute > 150) {
+          return res.status(400).json({
+            message: 'Match minute must be an integer between 0 and 150.',
+          });
+        }
+        resolvedMinute = parsedMinute;
+      }
+    }
+
+    // Verify selected player strictly belongs to the selected team in this tournament
+    const playerMembership = await prisma.teamMember.findFirst({
+      where: {
+        tournamentId: match.tournamentId,
+        teamId: validTeamId,
+        userId: validPlayerId,
+      },
+    });
+
+    if (!playerMembership) {
+      return res.status(400).json({
+        message: 'Selected player does not belong to the selected team.',
+      });
+    }
+
+    if (validAssistPlayerId) {
+      const assistMembership = await prisma.teamMember.findFirst({
+        where: {
+          tournamentId: match.tournamentId,
+          teamId: validTeamId,
+          userId: validAssistPlayerId,
+        },
+      });
+      if (!assistMembership) {
+        return res.status(400).json({
+          message: 'Assist provider must belong to the same selected team.',
+        });
+      }
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const updatedEvent = await tx.matchEvent.update({
+        where: { id: existingEvent.id },
+        data: {
+          teamId: validTeamId,
+          playerId: validPlayerId,
+          assistPlayerId: validAssistPlayerId,
+          type: nextType,
+          minute: resolvedMinute,
+        },
+        include: {
+          team: { select: { id: true, name: true } },
+          player: { select: SAFE_PLAYER_SELECT },
+          assistPlayer: { select: SAFE_PLAYER_SELECT },
+        },
+      });
+
+      const allEvents = await tx.matchEvent.findMany({
+        where: { matchId: match.id },
+        select: { type: true, teamId: true },
+      });
+
+      const { homeScore, awayScore } = recalculateScoreFromEvents(
+        match.homeTeamId,
+        match.awayTeamId,
+        allEvents
+      );
+
+      const matchUpdateData = { homeScore, awayScore };
+      if (match.status === 'FINISHED') {
+        matchUpdateData.winnerTeamId =
+          homeScore > awayScore
+            ? match.homeTeamId
+            : awayScore > homeScore
+              ? match.awayTeamId
+              : null;
+      }
+
+      const updatedMatch = await tx.match.update({
+        where: { id: match.id },
+        data: matchUpdateData,
+        include: MATCH_DETAIL_INCLUDE,
+      });
+
+      return { updatedEvent, updatedMatch };
+    });
+
+    const updateLabelMap = {
+      GOAL: 'Goal updated.',
+      PENALTY_GOAL: 'Penalty goal updated.',
+      OWN_GOAL: 'Own goal updated.',
+      YELLOW_CARD: 'Yellow card updated.',
+      RED_CARD: 'Red card updated.',
+    };
+
+    return res.status(200).json({
+      message: updateLabelMap[nextType] || 'Match event updated.',
+      event: result.updatedEvent,
+      match: formatDetailedMatch(result.updatedMatch),
+    });
+  } catch (error) {
+    console.error('UPDATE MATCH EVENT ERROR:', error);
+    return res.status(500).json({ message: 'Failed to update match event.' });
+  }
+}
+
+/**
+ * DELETE /api/matches/:matchId/events/:eventId
+ * Deletes a single persisted MatchEvent while the match is LIVE or FINISHED and atomically
+ * recalculates homeScore, awayScore (and winnerTeamId when FINISHED) from remaining events.
+ */
+export async function deleteMatchEvent(req, res) {
+  try {
+    const matchId = validateUuid(req.params.matchId);
+    if (!matchId) {
+      return res.status(400).json({ message: 'Invalid match ID.' });
+    }
+
+    const eventId = validateUuid(req.params.eventId);
+    if (!eventId) {
+      return res.status(400).json({ message: 'Invalid event ID.' });
+    }
+
+    const match = await prisma.match.findUnique({
+      where: { id: matchId },
+      include: {
+        tournament: {
+          select: {
+            id: true,
+            campus: true,
+            bdsId: true,
+            format: true,
+            status: true,
+          },
+        },
+      },
+    });
+
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found.' });
+    }
+
+    if (!canManageTournamentMatches(req.user, match.tournament)) {
+      return res.status(403).json({
+        message: 'You are not authorized to delete events for this match.',
+      });
+    }
+
+    if (!['LIVE', 'FINISHED'].includes(match.status)) {
+      return res.status(400).json({
+        message: 'Match events can only be deleted when the match status is LIVE or FINISHED.',
+      });
+    }
+
+    const existingEvent = await prisma.matchEvent.findFirst({
+      where: {
+        id: eventId,
+        matchId: match.id,
+      },
+    });
+
+    if (!existingEvent) {
+      return res.status(404).json({
+        message: 'Match event not found in this match.',
+      });
+    }
+
+    const updatedMatch = await prisma.$transaction(async (tx) => {
+      await tx.matchEvent.delete({
+        where: { id: existingEvent.id },
+      });
+
+      const remainingEvents = await tx.matchEvent.findMany({
+        where: { matchId: match.id },
+        select: { type: true, teamId: true },
+      });
+
+      const { homeScore, awayScore } = recalculateScoreFromEvents(
+        match.homeTeamId,
+        match.awayTeamId,
+        remainingEvents
+      );
+
+      const matchUpdateData = { homeScore, awayScore };
+      if (match.status === 'FINISHED') {
+        matchUpdateData.winnerTeamId =
+          homeScore > awayScore
+            ? match.homeTeamId
+            : awayScore > homeScore
+              ? match.awayTeamId
+              : null;
+      }
+
+      return tx.match.update({
+        where: { id: match.id },
+        data: matchUpdateData,
+        include: MATCH_DETAIL_INCLUDE,
+      });
+    });
+
+    return res.status(200).json({
+      message: 'Match event deleted.',
+      deletedEventId: existingEvent.id,
+      match: formatDetailedMatch(updatedMatch),
+    });
+  } catch (error) {
+    console.error('DELETE MATCH EVENT ERROR:', error);
+    return res.status(500).json({ message: 'Failed to delete match event.' });
   }
 }
 

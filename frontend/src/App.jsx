@@ -12,6 +12,7 @@ import { Tournaments } from './pages/dashboard/Tournaments';
 import { TournamentDetail } from './pages/dashboard/TournamentDetail';
 import { Matches } from './pages/dashboard/Matches';
 import { MatchCenter } from './pages/dashboard/MatchCenter';
+import { Market } from './pages/dashboard/Market';
 import { Invites } from './pages/dashboard/Invites';
 import { ROLES } from './utils/permissions';
 
@@ -75,6 +76,14 @@ export function App() {
               element={
                 <ProtectedRoute allowedRoles={[ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER]}>
                   <MatchCenter />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="market"
+              element={
+                <ProtectedRoute allowedRoles={[ROLES.SUPER_USER, ROLES.BDS]}>
+                  <Market />
                 </ProtectedRoute>
               }
             />

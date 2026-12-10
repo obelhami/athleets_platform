@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getTournaments } from '../../../services/auth';
 
 /**
@@ -20,6 +20,25 @@ export function TournamentSelect({
   const [error, setError] = useState('');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    function handleOutside(event) {
+      if (containerRef.current && !containerRef.current.contains(event.target)) {
+        setOpen(false);
+      }
+    }
+    function handleKey(event) {
+      if (event.key === 'Escape') setOpen(false);
+    }
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [open]);
 
   const items = Array.isArray(externalTournaments) ? externalTournaments : fetchedTournaments;
 
@@ -71,7 +90,7 @@ export function TournamentSelect({
     if (loading || error || items.length <= 1) return null;
 
     return (
-      <div className="relative">
+      <div ref={containerRef} className="relative max-w-full">
         <button
           id={id}
           type="button"
@@ -79,7 +98,7 @@ export function TournamentSelect({
           aria-haspopup="listbox"
           aria-expanded={open}
           onClick={() => setOpen((prev) => !prev)}
-          className="inline-flex min-h-[34px] max-w-[220px] items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#EAE0CF] transition hover:bg-white/20"
+          className="inline-flex min-h-[34px] max-w-[190px] items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-[#EAE0CF] transition hover:bg-white/20 sm:max-w-[220px] sm:px-3"
         >
           <span className="truncate">{selected?.name || label}</span>
           <svg
@@ -95,7 +114,7 @@ export function TournamentSelect({
         </button>
 
         {open && (
-          <div className="absolute right-0 z-30 mt-1.5 w-64 max-w-[85vw] overflow-hidden rounded-xl border border-slate-200 bg-white text-[#213448] shadow-xl">
+          <div className="absolute left-0 z-40 mt-1.5 w-[min(16rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-slate-200 bg-white text-[#213448] shadow-xl sm:left-auto sm:right-0">
             {items.length > 4 && (
               <div className="border-b border-slate-100 p-2">
                 <input

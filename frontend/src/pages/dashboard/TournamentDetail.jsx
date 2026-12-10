@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import {
   addTeamToGroup,
@@ -8,11 +8,13 @@ import {
   createMatch,
   createTournamentTeam,
   generateTournamentFixtures,
+  getMarketStatus,
   getTeamRoster,
   getTournamentEligiblePlayers,
   getTournamentGroups,
   getTournamentMatches,
   getTournamentPlayers,
+  getTournamentStatistics,
   getTournamentTeams,
   getTournaments,
   removeTeamFromGroup,
@@ -20,7 +22,9 @@ import {
   scheduleMatch,
   sendTeamInvite,
   updateTournamentMarket,
+  updateTournamentStatus,
 } from '../../services/auth';
+import { useToast } from '../../context/ToastContext';
 import { buildAutoGroupNames } from '../../utils/groupNames';
 import {
   findCaptainTeamForUser,
@@ -28,12 +32,19 @@ import {
   ROLES,
 } from '../../utils/permissions';
 import { getTournamentTheme } from '../../utils/tournamentTheme';
+import { buildTournamentPlayerCardMeta } from '../../utils/playerCardClassification';
 import { TournamentHeader } from '../../components/tournament/TournamentHeader';
 import { OverviewTab } from '../../components/tournament/OverviewTab';
 import { TeamsTab } from '../../components/tournament/TeamsTab';
 import { GroupsTab } from '../../components/tournament/GroupsTab';
 import { PlayersTab } from '../../components/tournament/PlayersTab';
 import { MatchesTab } from '../../components/tournament/MatchesTab';
+import { KnockoutBracketTab } from '../../components/tournament/KnockoutBracketTab';
+import { resolveTournamentKnockoutState } from '../../utils/knockoutBracket';
+import {
+  MATCH_UPDATED_EVENT,
+  MATCH_UPDATED_STORAGE_KEY,
+} from './MatchCenter';
 import { ManagementTab } from '../../components/tournament/ManagementTab';
 import { PlayerProfileModal } from '../../components/tournament/TournamentVisuals';
 import { AssignCaptainModal } from '../../components/tournament/selectors/AssignCaptainModal';
@@ -134,6 +145,7 @@ export function TournamentDetail() {
 
 function OrganizerTournamentDetail({ tournamentId, user }) {
   const navigate = useNavigate();
+  const { toast, confirm } = useToast();
 
   const [activeTab, setActiveTab] = useState('overview');
   const [allTournaments, setAllTournaments] = useState([]);
@@ -154,6 +166,8 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
   const [matches, setMatches] = useState([]);
   const [loadingMatches, setLoadingMatches] = useState(false);
   const [matchesError, setMatchesError] = useState('');
+  const [playerStatsById, setPlayerStatsById] = useState({});
+  const [playerCardThemesById, setPlayerCardThemesById] = useState({});
   const [generatingFixtures, setGeneratingFixtures] = useState(false);
   const [generateFixturesError, setGenerateFixturesError] = useState('');
   const [generateFixturesSuccess, setGenerateFixturesSuccess] = useState('');
@@ -161,7 +175,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
   // Modals
   const [activePlayerEntry, setActivePlayerEntry] = useState(null);
   const [captainModalTeam, setCaptainModalTeam] = useState(null);
-  const [globalToast, setGlobalToast] = useState('');
+  const [updatingStatus, setUpdatingStatus] = useState(false);
 
   // Create team state (initial captain selected visually from eligible players!)
   const [teamName, setTeamName] = useState('');
@@ -216,6 +230,14 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
   const [updatingMarket, setUpdatingMarket] = useState(false);
   const [marketError, setMarketError] = useState('');
   const [marketSuccess, setMarketSuccess] = useState('');
+  const [registrationCloseError, setRegistrationCloseError] = useState(null);
+
+  // Authoritative tournament-specific MarketSession state (GET /api/market?tournamentId=...)
+  const [marketSession, setMarketSession] = useState(null);
+  const [loadingMarketStatus, setLoadingMarketStatus] = useState(false);
+  const [marketServerOffsetMs, setMarketServerOffsetMs] = useState(0);
+  const [marketNowTick, setMarketNowTick] = useState(() => Date.now());
+  const marketExpiredSyncRef = useRef(false);
 
   // Schedule match state (POST /api/matches using TeamSelect + GroupSelect)
   const [matchForm, setMatchForm] = useState(() => getInitialMatchForm('LIGA'));
@@ -224,6 +246,77 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
   const [matchSuccess, setMatchSuccess] = useState('');
 
   const isOrganizer = isTournamentOrganizer(user.role);
+
+  const loadTournamentMarketStatus = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!tournamentId) {
+        setMarketSession(null);
+        setLoadingMarketStatus(false);
+        return;
+      }
+      if (!silent) setLoadingMarketStatus(true);
+      try {
+        const data = await getMarketStatus(tournamentId);
+        const serverMs = data?.serverNow ? Date.parse(data.serverNow) : Date.now();
+        const localMs = Date.now();
+        if (!Number.isNaN(serverMs)) {
+          setMarketServerOffsetMs(serverMs - localMs);
+        }
+        setMarketNowTick(localMs);
+        setMarketSession(data?.status === 'OPEN' && data?.market ? data.market : null);
+        marketExpiredSyncRef.current = false;
+      } catch {
+        setMarketSession(null);
+      } finally {
+        if (!silent) setLoadingMarketStatus(false);
+      }
+    },
+    [tournamentId]
+  );
+
+  useEffect(() => {
+    const activeClosesAt = marketSession?.closesAt || tournament?.marketClosesAt;
+    if (!activeClosesAt) return undefined;
+    const id = window.setInterval(() => setMarketNowTick(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [marketSession?.closesAt, tournament?.marketClosesAt]);
+
+  const isTerminalTournamentStatus =
+    tournament?.status === 'COMPLETED' || tournament?.status === 'CANCELLED';
+
+  const marketRemainingMs = useMemo(() => {
+    if (!marketSession?.closesAt) return 0;
+    const closesMs = Date.parse(marketSession.closesAt);
+    if (Number.isNaN(closesMs)) return 0;
+    return Math.max(0, closesMs - (marketNowTick + marketServerOffsetMs));
+  }, [marketSession?.closesAt, marketNowTick, marketServerOffsetMs]);
+
+  const hasOpenMarketSession = Boolean(
+    marketSession && marketSession.status === 'OPEN' && marketRemainingMs > 0
+  );
+
+  const hasLegacyOngoingMarket = Boolean(
+    tournament?.status === 'ONGOING' &&
+      tournament?.activeMarketType &&
+      (!tournament?.marketClosesAt ||
+        Date.parse(tournament.marketClosesAt) > marketNowTick + marketServerOffsetMs)
+  );
+
+  const isMarketOpen =
+    !isTerminalTournamentStatus && (hasOpenMarketSession || hasLegacyOngoingMarket);
+
+  useEffect(() => {
+    if (
+      marketSession &&
+      marketSession.status === 'OPEN' &&
+      marketRemainingMs === 0 &&
+      !marketExpiredSyncRef.current
+    ) {
+      marketExpiredSyncRef.current = true;
+      setMarketSession(null);
+      loadTournamentMarketStatus({ silent: true });
+    }
+  }, [marketSession, marketRemainingMs, loadTournamentMarketStatus]);
 
   const loadEligiblePlayers = useCallback(async () => {
     if (!isOrganizer || !tournamentId) {
@@ -244,9 +337,11 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     }
   }, [isOrganizer, tournamentId]);
 
-  const loadTournamentAndTeams = useCallback(async () => {
+  const loadTournamentAndTeams = useCallback(async ({ silent = false } = {}) => {
     setTournamentError('');
-    setLoadingTournament(true);
+    if (!silent) {
+      setLoadingTournament(true);
+    }
 
     try {
       const data = await getTournaments();
@@ -271,27 +366,31 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         groupId: isLeagueFormat ? '' : prev.groupId,
       }));
 
-      setLoadingTeams(true);
-      setTeamsError('');
-      setLoadingPlayers(true);
-      setPlayersError('');
-      setLoadingMatches(true);
-      setMatchesError('');
-      if (!isLeagueFormat) {
-        setLoadingGroups(true);
-        setGroupsError('');
-      } else {
-        setGroups([]);
-        setGroupsError('');
+      if (!silent) {
+        setLoadingTeams(true);
+        setTeamsError('');
+        setLoadingPlayers(true);
+        setPlayersError('');
+        setLoadingMatches(true);
+        setMatchesError('');
+        if (!isLeagueFormat) {
+          setLoadingGroups(true);
+          setGroupsError('');
+        } else {
+          setGroups([]);
+          setGroupsError('');
+        }
       }
 
       try {
-        const [teamsResult, groupsResult, playersResult, matchesResult] = await Promise.allSettled([
-          getTournamentTeams(tournamentId),
-          isLeagueFormat ? Promise.resolve({ groups: [] }) : getTournamentGroups(tournamentId),
-          getTournamentPlayers(tournamentId),
-          getTournamentMatches(tournamentId),
-        ]);
+        const [teamsResult, groupsResult, playersResult, matchesResult, statsResult] =
+          await Promise.allSettled([
+            getTournamentTeams(tournamentId),
+            isLeagueFormat ? Promise.resolve({ groups: [] }) : getTournamentGroups(tournamentId),
+            getTournamentPlayers(tournamentId),
+            getTournamentMatches(tournamentId),
+            getTournamentStatistics(tournamentId),
+          ]);
 
         if (teamsResult.status === 'fulfilled') {
           const resolvedTeams = teamsResult.value?.teams || [];
@@ -331,16 +430,33 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
           setMatches([]);
           setMatchesError(matchesResult.reason?.message || 'Failed to load tournament matches.');
         }
+
+        if (statsResult.status === 'fulfilled' && Array.isArray(statsResult.value?.playerStats)) {
+          const { statsById, themesById } = buildTournamentPlayerCardMeta(
+            statsResult.value.playerStats
+          );
+          setPlayerStatsById(statsById);
+          setPlayerCardThemesById(themesById);
+        } else {
+          setPlayerStatsById({});
+          setPlayerCardThemesById({});
+        }
       } finally {
-        setLoadingTeams(false);
-        setLoadingGroups(false);
-        setLoadingPlayers(false);
-        setLoadingMatches(false);
+        if (!silent) {
+          setLoadingTeams(false);
+          setLoadingGroups(false);
+          setLoadingPlayers(false);
+          setLoadingMatches(false);
+        }
       }
     } catch (err) {
-      setTournamentError(err.message || 'Unable to load tournament details.');
+      if (!silent) {
+        setTournamentError(err.message || 'Unable to load tournament details.');
+      }
     } finally {
-      setLoadingTournament(false);
+      if (!silent) {
+        setLoadingTournament(false);
+      }
     }
   }, [tournamentId]);
 
@@ -354,6 +470,8 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     setPlayersError('');
     setMatches([]);
     setMatchesError('');
+    setPlayerStatsById({});
+    setPlayerCardThemesById({});
     setGenerateFixturesError('');
     setGenerateFixturesSuccess('');
     setSelectedTeamId('');
@@ -383,12 +501,55 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     setMatchSuccess('');
     setMarketError('');
     setMarketSuccess('');
-    setGlobalToast('');
+    setRegistrationCloseError(null);
+    setMarketSession(null);
+    setLoadingMarketStatus(false);
+    setMarketServerOffsetMs(0);
+    setMarketNowTick(Date.now());
+    marketExpiredSyncRef.current = false;
     setActivePlayerEntry(null);
     setCaptainModalTeam(null);
     loadTournamentAndTeams();
     loadEligiblePlayers();
-  }, [loadTournamentAndTeams, loadEligiblePlayers]);
+    loadTournamentMarketStatus();
+  }, [loadTournamentAndTeams, loadEligiblePlayers, loadTournamentMarketStatus]);
+
+  // Keep standings, match statuses, and automatic knockout bracket fresh after a match finishes
+  useEffect(() => {
+    const syncFreshMatchesAndStandings = (targetTournamentId = null) => {
+      if (targetTournamentId && targetTournamentId !== tournamentId) return;
+      loadTournamentAndTeams({ silent: true });
+    };
+
+    const handleMatchUpdatedEvent = (event) => {
+      syncFreshMatchesAndStandings(event?.detail?.tournamentId || null);
+    };
+
+    const handleStorageSync = (event) => {
+      if (event.key !== MATCH_UPDATED_STORAGE_KEY || !event.newValue) return;
+      try {
+        const parsed = JSON.parse(event.newValue);
+        syncFreshMatchesAndStandings(parsed?.tournamentId || null);
+      } catch {
+        syncFreshMatchesAndStandings(null);
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        syncFreshMatchesAndStandings(null);
+      }
+    };
+
+    window.addEventListener(MATCH_UPDATED_EVENT, handleMatchUpdatedEvent);
+    window.addEventListener('storage', handleStorageSync);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener(MATCH_UPDATED_EVENT, handleMatchUpdatedEvent);
+      window.removeEventListener('storage', handleStorageSync);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [tournamentId, loadTournamentAndTeams]);
 
   useEffect(() => {
     if (teams.length === 0) {
@@ -600,7 +761,9 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
       setTeamName('');
       setTeamLogoUrl('');
       setInitialCaptainId('');
-      setTeamFormSuccess(data?.message || 'Team created successfully.');
+      const createdMsg = data?.message || 'Team created successfully.';
+      setTeamFormSuccess(createdMsg);
+      toast.success(createdMsg);
       await Promise.all([
         refreshTournamentMetadata(),
         reloadTeamsFromApi(),
@@ -609,6 +772,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
       ]);
     } catch (err) {
       setTeamFormError(err.message);
+      toast.error(err.message || 'Failed to create team.');
     } finally {
       setCreatingTeam(false);
     }
@@ -642,10 +806,13 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         setAssignGroupId(data.group.id);
       }
       setGroupName('');
-      setGroupFormSuccess(data?.message || 'Group created successfully.');
+      const groupMsg = data?.message || 'Group created successfully.';
+      setGroupFormSuccess(groupMsg);
+      toast.success(groupMsg);
       await reloadGroupsFromApi();
     } catch (err) {
       setGroupFormError(err.message);
+      toast.error(err.message || 'Failed to create group.');
     } finally {
       setCreatingGroup(false);
     }
@@ -742,13 +909,14 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         data?.message ||
         `${team.name} removed from ${targetGroupName}. The club remains registered in the tournament.`;
       setAssignGroupSuccess(successMessage);
-      setGlobalToast(successMessage);
+      toast.success(successMessage);
       setRemoveGroupTarget(null);
       await Promise.all([reloadGroupsFromApi(), reloadTeamsFromApi(), reloadPlayersFromApi()]);
     } catch (err) {
       const message = err.message || 'Failed to remove club from group.';
       setRemoveGroupModalError(message);
       setAssignGroupError(message);
+      toast.error(message);
     } finally {
       setRemovingGroupTeam(false);
     }
@@ -794,10 +962,13 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         intraLogin: normalizedLogin,
       });
       setInviteIntraLogin('');
-      setInviteSuccess(data?.message || 'Invitation sent to player.');
+      const inviteMsg = data?.message || 'Invitation sent to player.';
+      setInviteSuccess(inviteMsg);
+      toast.success(inviteMsg);
       await refreshSingleTeam(targetCaptainTeamId);
     } catch (err) {
       setInviteError(err.message);
+      toast.error(err.message || 'Failed to send invitation.');
     } finally {
       setSendingInvite(false);
     }
@@ -819,9 +990,12 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
       } else {
         await refreshSingleTeam(teamId);
       }
-      setRosterActionSuccess(data?.message || 'Player removed from team roster.');
+      const removedMsg = data?.message || 'Player removed from team roster.';
+      setRosterActionSuccess(removedMsg);
+      toast.success(removedMsg);
     } catch (err) {
       setRosterActionError(err.message);
+      toast.error(err.message || 'Failed to remove player.');
     } finally {
       setRemovingUserId(null);
     }
@@ -855,7 +1029,9 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         await refreshSingleTeam(captainTeamId);
       }
       setCaptainCandidateId('');
-      setCaptainSuccess(data?.message || 'Team captain assigned successfully.');
+      const captainMsg = data?.message || 'Team captain assigned successfully.';
+      setCaptainSuccess(captainMsg);
+      toast.success(captainMsg);
       await Promise.all([
         reloadPlayersFromApi(),
         loadEligiblePlayers(),
@@ -863,6 +1039,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
       ]);
     } catch (err) {
       setCaptainError(err.message);
+      toast.error(err.message || 'Failed to assign captain.');
     } finally {
       setAssigningCaptain(false);
     }
@@ -881,7 +1058,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     } else if (captainModalTeam?.id) {
       await refreshSingleTeam(captainModalTeam.id);
     }
-    setGlobalToast(message || 'Team captain assigned successfully.');
+    toast.success(message || 'Team captain assigned successfully.');
     await Promise.all([
       reloadPlayersFromApi(),
       loadEligiblePlayers(),
@@ -893,6 +1070,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     if (updatingMarket) return;
     setMarketError('');
     setMarketSuccess('');
+    setRegistrationCloseError(null);
     setUpdatingMarket(true);
 
     try {
@@ -907,11 +1085,59 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
       if (data?.tournament) {
         setTournament((prev) => ({ ...(prev || {}), ...data.tournament }));
       }
-      setMarketSuccess(data?.message || 'Transfer market updated.');
+      const marketMsg = data?.message || 'Transfer market updated.';
+      setMarketSuccess(marketMsg);
+      toast.success(marketMsg);
     } catch (err) {
       setMarketError(err.message);
+      toast.error(err.message || 'Failed to update transfer market.');
     } finally {
       setUpdatingMarket(false);
+    }
+  }
+
+  async function handleTransitionTournamentStatus(actionConfig) {
+    if (!actionConfig?.nextStatus || updatingStatus || !tournament) return;
+
+    const confirmed = await confirm({
+      title: actionConfig.confirmTitle,
+      message: actionConfig.confirmMessage,
+      confirmLabel: actionConfig.confirmLabel,
+      cancelLabel: 'Cancel',
+      tone: actionConfig.tone || 'primary',
+    });
+
+    if (!confirmed) return;
+
+    setUpdatingStatus(true);
+    setRegistrationCloseError(null);
+    try {
+      const data = await updateTournamentStatus(tournamentId, actionConfig.nextStatus);
+      if (data?.tournament) {
+        setTournament(data.tournament);
+        setAllTournaments((prev) =>
+          prev.map((item) => (item.id === data.tournament.id ? data.tournament : item))
+        );
+      } else {
+        await refreshTournamentMetadata();
+      }
+      const msg = data?.message || 'Tournament status updated.';
+      if (actionConfig.nextStatus === 'READY_TO_START') {
+        toast.info(msg);
+      } else {
+        toast.success(msg);
+      }
+    } catch (err) {
+      const errMsg = err.message || 'Failed to update tournament status.';
+      toast.error(errMsg);
+      if (err.code === 'REGISTRATION_CLOSE_VALIDATION_FAILED' || err.details) {
+        setRegistrationCloseError({
+          message: errMsg,
+          details: err.details || null,
+        });
+      }
+    } finally {
+      setUpdatingStatus(false);
     }
   }
 
@@ -1007,6 +1233,12 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         label: 'Groups',
         badge: groups.length > 0 ? groups.length : null,
       });
+      const knockoutInfo = resolveTournamentKnockoutState(tournament, groups, teams, matches);
+      list.push({
+        id: 'knockout',
+        label: 'Knockout',
+        badge: knockoutInfo.tabBadge,
+      });
     }
 
     list.push({
@@ -1038,10 +1270,10 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     return list;
   }, [
     tournament,
-    teams.length,
-    groups.length,
+    teams,
+    groups,
     loadedPlayersCount,
-    matches.length,
+    matches,
     isOrganizer,
     captainTeam,
   ]);
@@ -1112,23 +1344,10 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         loadedPlayersCount={loadedPlayersCount}
         captainTeam={captainTeam}
         isOrganizer={isOrganizer}
+        canManageLifecycle={canManageMatches}
+        updatingStatus={updatingStatus}
+        onTransitionStatus={handleTransitionTournamentStatus}
       />
-
-      {globalToast && (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#94B4C1] bg-[#EAE0CF]/45 px-4 py-3 text-sm font-semibold text-[#213448]"
-        >
-          <span>{globalToast}</span>
-          <button
-            type="button"
-            onClick={() => setGlobalToast('')}
-            className="text-xs font-bold text-[#547792] underline hover:text-[#213448]"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {activeTab === 'overview' && (
         <OverviewTab
@@ -1144,6 +1363,9 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
           matchesError={matchesError}
           onRetryMatches={reloadMatchesFromApi}
           isOrganizer={isOrganizer}
+          canManageLifecycle={canManageMatches}
+          updatingStatus={updatingStatus}
+          onTransitionStatus={handleTransitionTournamentStatus}
           captainTeam={captainTeam}
           onSelectTab={setActiveTab}
           onSelectTeamRoster={(teamId) => {
@@ -1151,6 +1373,8 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
             setActiveTab('players');
           }}
           onOpenPlayer={setActivePlayerEntry}
+          playerStatsById={playerStatsById}
+          playerCardThemesById={playerCardThemesById}
         />
       )}
 
@@ -1188,6 +1412,8 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
             setActiveTab('management');
           }}
           onOpenPlayer={setActivePlayerEntry}
+          playerStatsById={playerStatsById}
+          playerCardThemesById={playerCardThemesById}
         />
       )}
 
@@ -1227,6 +1453,23 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         />
       )}
 
+      {activeTab === 'knockout' && tournament.format === 'GROUPS' && (
+        <KnockoutBracketTab
+          tournament={tournament}
+          groups={groups}
+          teams={teams}
+          matches={matches}
+          loadingMatches={loadingMatches}
+          matchesError={matchesError}
+          onRetryMatches={reloadMatchesFromApi}
+          loadingGroups={loadingGroups}
+          myTeamId={captainTeam?.id || ''}
+          isOrganizer={isOrganizer}
+          onGoToManagement={isOrganizer ? () => setActiveTab('management') : undefined}
+          onGoToGroups={() => setActiveTab('groups')}
+        />
+      )}
+
       {activeTab === 'players' && (
         <PlayersTab
           tournament={tournament}
@@ -1259,6 +1502,12 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
           loadingEligiblePlayers={loadingEligiblePlayers}
           eligiblePlayersError={eligiblePlayersError}
           onRefreshEligiblePlayers={loadEligiblePlayers}
+          playerStatsById={playerStatsById}
+          playerCardThemesById={playerCardThemesById}
+          isMarketOpen={isMarketOpen}
+          marketSession={marketSession}
+          loadingMarketStatus={loadingMarketStatus}
+          onRefreshMarketStatus={() => loadTournamentMarketStatus({ silent: false })}
         />
       )}
 
@@ -1294,6 +1543,9 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
           matches={matches}
           captainTeam={captainTeam}
           isTournamentOwner={isTournamentOwner}
+          canManageLifecycle={canManageMatches}
+          updatingStatus={updatingStatus}
+          onTransitionStatus={handleTransitionTournamentStatus}
           resolveGroupName={resolveGroupName}
           teamName={teamName}
           setTeamName={setTeamName}
@@ -1361,6 +1613,12 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
           matchSuccess={matchSuccess}
           onCreateMatch={handleCreateMatch}
           onOpenPlayer={setActivePlayerEntry}
+          playerStatsById={playerStatsById}
+          playerCardThemesById={playerCardThemesById}
+          isMarketOpen={isMarketOpen}
+          marketSession={marketSession}
+          loadingMarketStatus={loadingMarketStatus}
+          onRefreshMarketStatus={() => loadTournamentMarketStatus({ silent: false })}
         />
       )}
 
@@ -1389,8 +1647,188 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
 
       <PlayerProfileModal
         entry={activePlayerEntry}
+        playerStatsById={playerStatsById}
+        playerCardThemesById={playerCardThemesById}
         onClose={() => setActivePlayerEntry(null)}
       />
+
+      {registrationCloseError && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reg-close-error-title"
+          data-testid="registration-close-validation-modal"
+          onClick={() => setRegistrationCloseError(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f1b29]/75 p-3 backdrop-blur-xs sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-red-200 bg-white shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-red-100 bg-red-50/90 px-5 py-4">
+              <div className="min-w-0">
+                <p className="text-[10px] font-extrabold uppercase tracking-widest text-red-700">
+                  Registration Requirements Not Met
+                </p>
+                <h3
+                  id="reg-close-error-title"
+                  className="mt-0.5 text-base font-extrabold text-[#213448]"
+                >
+                  Cannot Close Registration Yet
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Close validation details"
+                onClick={() => setRegistrationCloseError(null)}
+                className="rounded-lg p-1.5 text-red-700 transition hover:bg-red-100"
+              >
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="space-y-4 overflow-y-auto p-5">
+              <p className="text-sm font-medium leading-relaxed text-[#213448]">
+                {registrationCloseError.message}
+              </p>
+
+              {registrationCloseError.details &&
+                registrationCloseError.details.teamCountValid === false && (
+                  <div
+                    data-testid="reg-close-team-count-error"
+                    className="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-xs text-amber-950"
+                  >
+                    <p className="font-extrabold uppercase tracking-wider text-amber-900">
+                      Team Count Mismatch
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm font-bold">
+                      <span>
+                        Required: {registrationCloseError.details.expectedTeamCount} teams
+                      </span>
+                      <span>
+                        Registered: {registrationCloseError.details.actualTeamCount} teams
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-amber-900/90">
+                      {registrationCloseError.details.actualTeamCount <
+                      registrationCloseError.details.expectedTeamCount
+                        ? `Register ${
+                            registrationCloseError.details.expectedTeamCount -
+                            registrationCloseError.details.actualTeamCount
+                          } more team${
+                            registrationCloseError.details.expectedTeamCount -
+                              registrationCloseError.details.actualTeamCount ===
+                            1
+                              ? ''
+                              : 's'
+                          } before closing registration.`
+                        : `Remove ${
+                            registrationCloseError.details.actualTeamCount -
+                            registrationCloseError.details.expectedTeamCount
+                          } excess team${
+                            registrationCloseError.details.actualTeamCount -
+                              registrationCloseError.details.expectedTeamCount ===
+                            1
+                              ? ''
+                              : 's'
+                          } to match the configured team count.`}
+                    </p>
+                  </div>
+                )}
+
+              {Array.isArray(registrationCloseError.details?.invalidTeams) &&
+                registrationCloseError.details.invalidTeams.length > 0 && (
+                  <div data-testid="reg-close-invalid-teams-list" className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-extrabold uppercase tracking-wider text-[#213448]">
+                        Teams With Invalid Rosters (
+                        {registrationCloseError.details.invalidTeams.length})
+                      </p>
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-[#547792]">
+                        Required: {registrationCloseError.details.minPlayersPerTeam}–
+                        {registrationCloseError.details.maxPlayersPerTeam} confirmed players
+                      </span>
+                    </div>
+
+                    <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50/70">
+                      {registrationCloseError.details.invalidTeams.map((teamItem) => {
+                        const tooFew = teamItem.issue === 'TOO_FEW_PLAYERS';
+                        return (
+                          <li
+                            key={teamItem.teamId || teamItem.teamName}
+                            className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-bold text-[#213448]">
+                                {teamItem.teamName}
+                              </p>
+                              <p className="text-[11px] text-[#547792]">
+                                {teamItem.currentPlayerCount} confirmed player
+                                {teamItem.currentPlayerCount === 1 ? '' : 's'} (allowed{' '}
+                                {teamItem.minPlayersPerTeam}–{teamItem.maxPlayersPerTeam})
+                              </p>
+                            </div>
+                            <span
+                              className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
+                                tooFew
+                                  ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                  : 'border-red-300 bg-red-50 text-red-800'
+                              }`}
+                            >
+                              {tooFew
+                                ? `Needs +${teamItem.difference} more`
+                                : `${teamItem.difference} over max`}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    <p className="text-[11px] text-[#547792]">
+                      Pending invitations do not count toward confirmed roster size until accepted.
+                    </p>
+                  </div>
+                )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3.5">
+              {registrationCloseError.details?.teamCountValid === false && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegistrationCloseError(null);
+                    setActiveTab('teams');
+                  }}
+                  className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#94B4C1] bg-white px-3.5 py-2 text-xs font-bold text-[#213448] transition hover:bg-[#EAE0CF]/40"
+                >
+                  Go to Teams
+                </button>
+              )}
+              {Array.isArray(registrationCloseError.details?.invalidTeams) &&
+                registrationCloseError.details.invalidTeams.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRegistrationCloseError(null);
+                      setActiveTab('players');
+                    }}
+                    className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#94B4C1] bg-white px-3.5 py-2 text-xs font-bold text-[#213448] transition hover:bg-[#EAE0CF]/40"
+                  >
+                    Go to Players
+                  </button>
+                )}
+              <button
+                type="button"
+                onClick={() => setRegistrationCloseError(null)}
+                className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#213448] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#547792]"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

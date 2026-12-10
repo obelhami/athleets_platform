@@ -112,19 +112,21 @@ export function Matches() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-center">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#94B4C1]">Live</p>
+          <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2.5">
+            <div className="min-w-0 rounded-xl border border-white/15 bg-white/5 px-2.5 py-2 text-center sm:px-3.5">
+              <p className="truncate text-[9px] font-bold uppercase tracking-wider text-[#94B4C1] sm:text-[10px]">
+                Live
+              </p>
               <p className="text-base font-extrabold text-emerald-300">{counts.live}</p>
             </div>
-            <div className="rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-center">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#94B4C1]">
+            <div className="min-w-0 rounded-xl border border-white/15 bg-white/5 px-2.5 py-2 text-center sm:px-3.5">
+              <p className="truncate text-[9px] font-bold uppercase tracking-wider text-[#94B4C1] sm:text-[10px]">
                 Scheduled
               </p>
               <p className="text-base font-extrabold text-[#EAE0CF]">{counts.scheduled}</p>
             </div>
-            <div className="rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-center">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#94B4C1]">
+            <div className="min-w-0 rounded-xl border border-white/15 bg-white/5 px-2.5 py-2 text-center sm:px-3.5">
+              <p className="truncate text-[9px] font-bold uppercase tracking-wider text-[#94B4C1] sm:text-[10px]">
                 Finished
               </p>
               <p className="text-base font-extrabold text-white">{counts.finished}</p>
@@ -133,7 +135,7 @@ export function Matches() {
               type="button"
               onClick={loadMatches}
               disabled={loading}
-              className="inline-flex min-h-[40px] items-center justify-center rounded-lg border border-white/25 bg-white/10 px-4 py-2 text-xs font-bold text-white transition hover:bg-white/20 disabled:opacity-60"
+              className="col-span-3 inline-flex min-h-[40px] items-center justify-center rounded-lg border border-white/25 bg-white/10 px-4 py-2 text-xs font-bold text-white transition hover:bg-white/20 disabled:opacity-60 sm:col-span-1"
             >
               {loading ? 'Syncing...' : 'Refresh'}
             </button>
@@ -228,7 +230,7 @@ export function Matches() {
           </p>
         </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 xl:grid-cols-2">
           {filteredMatches.map((match) => {
             const statusMeta = STATUS_BADGE_MAP[match.status] || STATUS_BADGE_MAP.SCHEDULED;
             const kickoff = formatMatchKickoff(match.scheduledAt);
@@ -238,14 +240,14 @@ export function Matches() {
               <Link
                 key={match.id}
                 to={`/dashboard/matches/${match.id}`}
-                className={`group flex flex-col justify-between overflow-hidden rounded-2xl border bg-white shadow-2xs transition hover:shadow-md ${
+                className={`group flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border bg-white shadow-2xs transition hover:shadow-md ${
                   match.status === 'LIVE'
                     ? 'border-emerald-400 ring-2 ring-emerald-200/70'
                     : 'border-slate-200 hover:border-[#547792]'
                 }`}
               >
                 {/* Top Competition Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-[#213448] px-4 py-2.5 text-white">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-[#213448] px-3.5 py-2.5 text-white sm:px-4">
                   <div className="min-w-0">
                     <p className="truncate text-xs font-extrabold text-[#EAE0CF]">
                       {match.tournament?.name || 'Tournament'}
@@ -268,12 +270,50 @@ export function Matches() {
                 </div>
 
                 {/* Teams & Scoreboard */}
-                <div className="space-y-4 p-4 sm:p-5">
-                  <div className="grid grid-cols-1 items-center gap-3 min-[400px]:grid-cols-[1fr_auto_1fr]">
+                <div className="space-y-3.5 p-3.5 sm:space-y-4 sm:p-5">
+                  {/* Mobile (<sm): stacked club rows with crisp right-aligned scores */}
+                  <div className="space-y-2 sm:hidden">
+                    <div className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <TeamCrest team={match.homeTeam} size="sm" />
+                        <div className="min-w-0">
+                          <p className="line-clamp-2 break-words text-sm font-extrabold leading-tight text-[#213448]">
+                            {match.homeTeam?.name || 'Home'}
+                          </p>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">
+                            Home
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-base font-extrabold text-[#EAE0CF]">
+                        {match.homeScore ?? 0}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <TeamCrest team={match.awayTeam} size="sm" />
+                        <div className="min-w-0">
+                          <p className="line-clamp-2 break-words text-sm font-extrabold leading-tight text-[#213448]">
+                            {match.awayTeam?.name || 'Away'}
+                          </p>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">
+                            Away
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-base font-extrabold text-[#EAE0CF]">
+                        {match.awayScore ?? 0}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Tablet & Desktop (sm+): broadcast 3-column scoreboard */}
+                  <div className="hidden items-center gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <TeamCrest team={match.homeTeam} size="md" />
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-extrabold text-[#213448]">
+                        <p className="line-clamp-2 break-words text-sm font-extrabold leading-snug text-[#213448]">
                           {match.homeTeam?.name || 'Home'}
                         </p>
                         <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">
@@ -282,16 +322,16 @@ export function Matches() {
                       </div>
                     </div>
 
-                    <div className="justify-self-center rounded-xl bg-[#213448] px-4 py-2 text-center shadow-xs">
+                    <div className="shrink-0 justify-self-center rounded-xl bg-[#213448] px-4 py-2 text-center shadow-xs">
                       <span className="text-lg font-extrabold tracking-wider text-[#EAE0CF]">
                         {match.homeScore ?? 0} – {match.awayScore ?? 0}
                       </span>
                     </div>
 
-                    <div className="flex min-w-0 items-center gap-2.5 min-[400px]:flex-row-reverse min-[400px]:justify-start">
+                    <div className="flex min-w-0 flex-row-reverse items-center justify-start gap-2.5">
                       <TeamCrest team={match.awayTeam} size="md" />
-                      <div className="min-w-0 min-[400px]:text-right">
-                        <p className="truncate text-sm font-extrabold text-[#213448]">
+                      <div className="min-w-0 text-right">
+                        <p className="line-clamp-2 break-words text-sm font-extrabold leading-snug text-[#213448]">
                           {match.awayTeam?.name || 'Away'}
                         </p>
                         <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">

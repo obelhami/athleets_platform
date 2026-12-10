@@ -8,6 +8,7 @@ import {
   isTeamCaptainForUser,
 } from '../../utils/permissions';
 import { PlayerAvatar, TeamCrest } from './TournamentVisuals';
+import { FootballPlayerCard } from './FootballPlayerCard';
 import { PlayerSelect } from './selectors/PlayerSelect';
 
 function getTeamCaptainMember(team) {
@@ -42,6 +43,8 @@ export function TeamsTab({
   onRequestRemoveTeamFromGroup,
   onManageOwnCaptainTeam,
   onOpenPlayer,
+  playerStatsById = {},
+  playerCardThemesById = {},
 }) {
   const isLeague = tournament.format === 'LIGA';
   const showCreateTeam = canCreateTeams(user.role);
@@ -273,11 +276,10 @@ export function TeamsTab({
             return (
               <article
                 key={team.id}
-                className={`group flex flex-col justify-between overflow-hidden rounded-2xl border bg-white shadow-2xs transition ${
-                  isOwnCaptainTeam
-                    ? 'border-[#213448] ring-2 ring-[#94B4C1]/40'
-                    : `border-slate-200 ${theme.cardBorderHover} hover:shadow-md`
-                }`}
+                className={`group flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border bg-white shadow-2xs transition ${isOwnCaptainTeam
+                  ? 'border-[#213448] ring-2 ring-[#94B4C1]/40'
+                  : `border-slate-200 ${theme.cardBorderHover} hover:shadow-md`
+                  }`}
               >
                 {/* Competition ribbon accent */}
                 <div className={`h-1.5 w-full bg-gradient-to-r ${theme.cardTopBar}`} />
@@ -285,7 +287,7 @@ export function TeamsTab({
                 <div className="flex flex-1 flex-col justify-between p-5">
                   <div className="space-y-4">
                     {/* Club Identity */}
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2.5 sm:flex-nowrap sm:gap-3">
                       <div className="flex min-w-0 items-center gap-3">
                         <TeamCrest team={team} size="md" />
                         <div className="min-w-0">
@@ -312,11 +314,10 @@ export function TeamsTab({
                       </div>
 
                       <span
-                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
-                          isReady
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                            : 'border-[#94B4C1]/50 bg-[#EAE0CF]/60 text-[#213448]'
-                        }`}
+                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${isReady
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                          : 'border-[#94B4C1]/50 bg-[#EAE0CF]/60 text-[#213448]'
+                          }`}
                       >
                         {isReady ? 'Match Ready' : 'Recruiting'}
                       </span>
@@ -343,38 +344,37 @@ export function TeamsTab({
                     </div>
 
                     {/* Captain Showcase */}
-                    <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#547792]">
+                    <div>
+                      <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#547792]">
                         Team Captain
                       </p>
                       {captain?.user ? (
-                        <button
-                          type="button"
+                        <FootballPlayerCard
+                          variant="compact"
+                          theme={
+                            captain.user.id ? playerCardThemesById[captain.user.id] || 'elite' : 'elite'
+                          }
+                          player={captain.user}
+                          role="CAPTAIN"
+                          team={team}
+                          stats={captain.user.id ? playerStatsById[captain.user.id] || null : null}
                           onClick={() =>
                             onOpenPlayer({
                               user: captain.user,
                               role: 'CAPTAIN',
+                              team,
                               teamName: team.name,
                               groupName: groupLabel,
                               joinedAt: captain.joinedAt,
+                              stats: captain.user.id ? playerStatsById[captain.user.id] || null : null,
+                              cardTheme: captain.user.id
+                                ? playerCardThemesById[captain.user.id] || 'elite'
+                                : 'elite',
                             })
                           }
-                          className="mt-2 flex w-full items-center gap-2.5 text-left transition hover:opacity-85"
-                        >
-                          <PlayerAvatar player={captain.user} size="sm" />
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-bold text-[#213448]">
-                              {captain.user.firstName} {captain.user.lastName}
-                            </p>
-                            <p className="truncate font-mono text-[11px] text-[#547792]">
-                              {captain.user.intraLogin
-                                ? `@${captain.user.intraLogin}`
-                                : captain.user.email}
-                            </p>
-                          </div>
-                        </button>
+                        />
                       ) : (
-                        <p className="mt-1.5 text-xs font-medium text-[#547792]">
+                        <p className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5 text-xs font-medium text-[#547792]">
                           No captain assigned yet
                         </p>
                       )}

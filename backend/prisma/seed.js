@@ -8,61 +8,69 @@ const adapter = new PrismaPg({
 });
 const prisma = new PrismaClient({ adapter });
 
+async function seedSuperUser({ email, password, firstName, lastName, phoneNumber }) {
+	if (!email || !password) {
+		return;
+	}
+
+	const normalizedEmail = email.trim().toLowerCase();
+	const existing = await prisma.user.findUnique({
+		where: { email: normalizedEmail },
+		select: { id: true },
+	});
+
+	if (existing) {
+		// Preserve existing passwordHash so password rotations/resets are never overwritten on restart
+		await prisma.user.update({
+			where: { id: existing.id },
+			data: {
+				status: 'ACTIVE',
+				role: 'SUPER_USER',
+			},
+		});
+		console.log(`Verified SUPER_USER: ${normalizedEmail}`);
+		return;
+	}
+
+	const passwordHash = await bcrypt.hash(password, 12);
+	await prisma.user.create({
+		data: {
+			status: 'ACTIVE',
+			role: 'SUPER_USER',
+			campus: 'Benguerir',
+			email: normalizedEmail,
+			passwordHash,
+			lastName: lastName || 'Admin',
+			firstName: firstName || 'Super',
+			phoneNumber: phoneNumber || null,
+		},
+	});
+	console.log(`Seeded SUPER_USER: ${normalizedEmail}`);
+}
+
 async function main() {
 	console.log('Starting database seed...');
 
-	// 1. Seed SUPER_USER
-	const achrafSuperMail = process.env.FIRST_SUPER_USER_EMAIL;
-	const achrafSuperPassword = process.env.FIRST_SUPER_USER_PASSWORD;
-	const achrafPasswordHash = await bcrypt.hash(achrafSuperPassword, 12);
-
-	const firstSuperUser = await prisma.user.upsert({
-		where: { email: achrafSuperMail },
-		update: {
-			status: 'ACTIVE',
-			role: 'SUPER_USER',
-			passwordHash: achrafPasswordHash,
-		},
-		create: {
-			status: 'ACTIVE',
-			role: 'SUPER_USER',
-			campus: "Benguerir",
-			email: achrafSuperMail,
-			passwordHash: achrafPasswordHash,
-			lastName: process.env.FIRST_SUPER_USER_LAST_NAME,
-			firstName: process.env.FIRST_SUPER_USER_FIRST_NAME,
-			phoneNumber: process.env.FIRST_SUPER_USER_PHONE_NUMBER,
-		},
+	await seedSuperUser({
+		email: process.env.FIRST_SUPER_USER_EMAIL,
+		password: process.env.FIRST_SUPER_USER_PASSWORD,
+		firstName: process.env.FIRST_SUPER_USER_FIRST_NAME,
+		lastName: process.env.FIRST_SUPER_USER_LAST_NAME,
+		phoneNumber: process.env.FIRST_SUPER_USER_PHONE_NUMBER,
 	});
-	console.log(`Seeded SUPER_USER: ${firstSuperUser.email}`);
 
-	const omarSuperMail = process.env.SECOND_SUPER_USER_EMAIL;
-	const omarSuperPassword = process.env.SECOND_SUPER_USER_PASSWORD;
-	const omarPasswordHash = await bcrypt.hash(omarSuperPassword, 12);
-	const secondSuperUser = await prisma.user.upsert({
-		where: { email: omarSuperMail },
-		update: {
-			status: 'ACTIVE',
-			role: 'SUPER_USER',
-			passwordHash: omarPasswordHash,
-		},
-		create: {
-			status: 'ACTIVE',
-			role: 'SUPER_USER',
-			campus: "Benguerir",
-			email: omarSuperMail,
-			passwordHash: omarPasswordHash,
-			lastName: process.env.SECOND_SUPER_USER_LAST_NAME,
-			firstName: process.env.SECOND_SUPER_USER_FIRST_NAME,
-			phoneNumber: process.env.SECOND_SUPER_USER_PHONE_NUMBER,
-		},
+	await seedSuperUser({
+		email: process.env.SECOND_SUPER_USER_EMAIL,
+		password: process.env.SECOND_SUPER_USER_PASSWORD,
+		firstName: process.env.SECOND_SUPER_USER_FIRST_NAME,
+		lastName: process.env.SECOND_SUPER_USER_LAST_NAME,
+		phoneNumber: process.env.SECOND_SUPER_USER_PHONE_NUMBER,
 	});
-	console.log(`Seeded SUPER_USER: ${secondSuperUser.email}`);
 }
 
 main()
 	.catch((err) => {
-		console.error('Error during seed:', err);
+		console.error('Error during seed:', err?.message || err);
 		process.exit(1);
 	})
 	.finally(async () => {

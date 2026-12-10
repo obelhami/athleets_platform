@@ -196,22 +196,24 @@ export function MatchesTab({
             </p>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 sm:shrink-0">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-center">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#547792]">Total</p>
-              <p className="text-base font-extrabold text-[#213448]">{counts.total}</p>
+          <div className="grid grid-cols-3 gap-1.5 sm:shrink-0 sm:gap-2">
+            <div className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-2 py-2 text-center sm:px-3">
+              <p className="truncate text-[9px] font-bold uppercase tracking-wider text-[#547792] sm:text-[10px]">
+                Total
+              </p>
+              <p className="text-sm font-extrabold text-[#213448] sm:text-base">{counts.total}</p>
             </div>
-            <div className="rounded-xl border border-[#94B4C1]/60 bg-[#EAE0CF]/40 px-3 py-2 text-center">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#213448]">
+            <div className="min-w-0 rounded-xl border border-[#94B4C1]/60 bg-[#EAE0CF]/40 px-2 py-2 text-center sm:px-3">
+              <p className="truncate text-[9px] font-bold uppercase tracking-wider text-[#213448] sm:text-[10px]">
                 Scheduled
               </p>
-              <p className="text-base font-extrabold text-[#213448]">{counts.scheduled}</p>
+              <p className="text-sm font-extrabold text-[#213448] sm:text-base">{counts.scheduled}</p>
             </div>
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                Unscheduled
+            <div className="min-w-0 rounded-xl border border-amber-200 bg-amber-50 px-2 py-2 text-center sm:px-3">
+              <p className="truncate text-[9px] font-bold uppercase tracking-wider text-amber-800 sm:text-[10px]">
+                Pending
               </p>
-              <p className="text-base font-extrabold text-amber-900">{counts.unscheduled}</p>
+              <p className="text-sm font-extrabold text-amber-900 sm:text-base">{counts.unscheduled}</p>
             </div>
           </div>
         </div>
@@ -563,7 +565,7 @@ export function MatchesTab({
                       {roundMatches.length} {roundMatches.length === 1 ? 'fixture' : 'fixtures'}
                     </span>
                   </div>
-                  <div className="grid gap-4 md:grid-cols-2">
+                  <div className="grid gap-4 xl:grid-cols-2">
                     {roundMatches.map((match) => (
                       <MatchCard
                         key={match.id}
@@ -616,7 +618,7 @@ export function MatchesTab({
                         {roundMatches.length} {roundMatches.length === 1 ? 'fixture' : 'fixtures'}
                       </span>
                     </div>
-                    <div className="grid gap-4 md:grid-cols-2">
+                    <div className="grid gap-4 xl:grid-cols-2">
                       {roundMatches.map((match) => (
                         <MatchCard
                           key={match.id}
@@ -637,7 +639,7 @@ export function MatchesTab({
           {groupSections.otherStage.length > 0 && (
             <section className="space-y-3">
               <h4 className="text-sm font-extrabold text-[#213448]">Knockout / Other Matches</h4>
-              <div className="grid gap-4 md:grid-cols-2">
+              <div className="grid gap-4 xl:grid-cols-2">
                 {groupSections.otherStage.map((match) => (
                   <MatchCard
                     key={match.id}

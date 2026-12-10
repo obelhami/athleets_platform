@@ -3,6 +3,7 @@ import { Link, useOutletContext } from 'react-router-dom';
 import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { CompetitionCrest } from '../../components/tournament/TournamentVisuals';
+import { useToast } from '../../context/ToastContext';
 import { createGroup, createTournament, getTournaments } from '../../services/auth';
 import { buildAutoGroupNames } from '../../utils/groupNames';
 import { canCreateTournaments, ROLES } from '../../utils/permissions';
@@ -33,6 +34,7 @@ function getInitialTournament(user) {
 
 export function Tournaments() {
   const { user } = useOutletContext();
+  const { toast } = useToast();
   const canCreate = canCreateTournaments(user.role);
   const isSuperUser = user.role === ROLES.SUPER_USER;
 
@@ -40,6 +42,7 @@ export function Tournaments() {
   const [loadingList, setLoadingList] = useState(true);
   const [listError, setListError] = useState('');
   const [formatFilter, setFormatFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [form, setForm] = useState(() => getInitialTournament(user));
@@ -199,19 +202,22 @@ export function Tournaments() {
       setCreatedGroups(generatedGroups);
       setForm(getInitialTournament(user));
       setShowCreateForm(false);
+      toast.success(`Tournament "${launched?.name || trimmedName}" created successfully.`);
       await loadTournaments();
     } catch (err) {
       setFormError(err.message);
+      toast.error(err.message || 'Failed to create tournament.');
     } finally {
       setCreating(false);
       setCreatingStatus('');
     }
   }
 
-  const visibleTournaments =
-    formatFilter === 'ALL'
-      ? tournaments
-      : tournaments.filter((item) => item.format === formatFilter);
+  const visibleTournaments = tournaments.filter((item) => {
+    const matchesFormat = formatFilter === 'ALL' || item.format === formatFilter;
+    const matchesStatus = statusFilter === 'ALL' || item.status === statusFilter;
+    return matchesFormat && matchesStatus;
+  });
 
   const previewGroupCount = Number(form.groupCount);
   const previewMaxGroups = Number(form.teamCount) || 128;
@@ -602,6 +608,29 @@ export function Tournaments() {
               </button>
             ))}
           </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { id: 'ALL', label: 'All Stages' },
+              { id: 'REGISTRATION', label: 'Registration' },
+              { id: 'READY_TO_START', label: 'Ready to Start' },
+              { id: 'ONGOING', label: 'In Progress' },
+              { id: 'COMPLETED', label: 'Completed' },
+            ].map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setStatusFilter(pill.id)}
+                className={`min-h-[32px] rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                  statusFilter === pill.id
+                    ? 'bg-[#547792] text-white'
+                    : 'border border-slate-200 bg-white text-[#547792] hover:border-[#94B4C1] hover:text-[#213448]'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {listError && (
@@ -641,19 +670,19 @@ export function Tournaments() {
                   className={`group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs transition ${theme.cardBorderHover} hover:shadow-md`}
                 >
                   {/* Competition Banner Strip */}
-                  <div className={`relative px-5 pb-4 pt-4 text-white ${theme.heroBg}`}>
+                  <div className={`relative px-4 pb-4 pt-4 text-white sm:px-5 ${theme.heroBg}`}>
                     <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${theme.heroAccentBar}`} />
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2.5 sm:flex-nowrap sm:gap-3">
                       <div className="flex min-w-0 items-center gap-3">
                         <div className="shrink-0 rounded-xl border border-white/15 bg-white/5 p-1">
-                          <CompetitionCrest themeId={theme.id} className="h-11 w-11" />
+                          <CompetitionCrest themeId={theme.id} className="h-10 w-10 sm:h-11 sm:w-11" />
                         </div>
                         <div className="min-w-0">
-                          <span className="block text-[10px] font-bold uppercase tracking-wider text-[#94B4C1]">
+                          <span className="block truncate text-[10px] font-bold uppercase tracking-wider text-[#94B4C1]">
                             {theme.competitionLabel}
                             {season ? ` · ${season}` : ''}
                           </span>
-                          <h3 className="mt-0.5 break-words text-lg font-extrabold tracking-tight text-white">
+                          <h3 className="mt-0.5 break-words text-base font-extrabold tracking-tight text-white sm:text-lg">
                             {item.name}
                           </h3>
                           <p className="text-xs text-[#EAE0CF]/90">{item.campus} Campus</p>
@@ -668,10 +697,10 @@ export function Tournaments() {
                   </div>
 
                   {/* Competition Card Body */}
-                  <div className="flex flex-1 flex-col justify-between gap-4 p-5">
+                  <div className="flex flex-1 flex-col justify-between gap-4 p-4 sm:p-5">
                     <div className="space-y-3">
                       <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
+                        <div className="flex items-center justify-between gap-2 text-xs">
                           <span className="font-semibold text-[#547792]">Club Capacity</span>
                           <span className="font-extrabold text-[#213448]">
                             {dbTeams} / {item.teamCount} clubs
@@ -685,7 +714,7 @@ export function Tournaments() {
                         </div>
                       </div>
 
-                      <dl className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 text-xs">
+                      <dl className="grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-3 text-xs min-[360px]:grid-cols-2 min-[360px]:gap-3">
                         <div>
                           <dt className="text-[#547792]">Squad Rules</dt>
                           <dd className="font-bold text-[#213448]">
