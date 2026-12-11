@@ -5,6 +5,7 @@ import { Signup } from './pages/Signup';
 import { SetPassword } from './pages/SetPassword';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { DashboardLayout } from './components/DashboardLayout';
+import { TournamentLayout } from './components/TournamentLayout';
 import { Overview } from './pages/dashboard/Overview';
 import { BDSRequests } from './pages/dashboard/BDSRequests';
 import { BDSAccounts } from './pages/dashboard/BDSAccounts';
@@ -27,8 +28,21 @@ export function App() {
         <Route path="/activate-account" element={<SetPassword />} />
         <Route path="/set-password" element={<SetPassword />} />
 
-        {/* Private role-protected dashboard routes */}
+        {/* Private role-protected routes */}
         <Route element={<ProtectedRoute />}>
+          {/* Independent full-screen Tournament environment (NO DashboardLayout or sidebar) */}
+          <Route
+            path="/dashboard/tournaments/:tournamentId"
+            element={
+              <ProtectedRoute allowedRoles={[ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER]}>
+                <TournamentLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<TournamentDetail />} />
+          </Route>
+
+          {/* Standard Dashboard environment */}
           <Route path="/dashboard" element={<DashboardLayout />}>
             <Route index element={<Overview />} />
             <Route
@@ -52,14 +66,6 @@ export function App() {
               element={
                 <ProtectedRoute allowedRoles={[ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER]}>
                   <Tournaments />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="tournaments/:tournamentId"
-              element={
-                <ProtectedRoute allowedRoles={[ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER]}>
-                  <TournamentDetail />
                 </ProtectedRoute>
               }
             />

@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom';
 import {
   deriveSeasonLabel,
   formatCompetitionDate,
@@ -35,41 +34,37 @@ export function TournamentHeader({
     : 0;
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      {/* Broadcast Competition Banner (decorative SVG clipped separately so dropdowns never clip) */}
-      <div className={`relative rounded-t-2xl ${theme.heroBg} px-4 pb-5 pt-4 text-white sm:px-7 sm:pb-7 sm:pt-6`}>
-        {/* Subtle decorative pitch geometry (pure CSS/SVG, no external images) */}
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-t-2xl">
-          <svg
-            viewBox="0 0 800 300"
-            preserveAspectRatio="none"
-            className={`h-full w-full ${theme.heroPatternOpacity}`}
-          >
-            <defs>
-              <linearGradient id="stadium-beam" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#EAE0CF" stopOpacity="0.28" />
-                <stop offset="100%" stopColor="#94B4C1" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            <polygon points="520,0 800,0 800,300 380,300" fill="url(#stadium-beam)" />
-            <circle cx="680" cy="150" r="110" fill="none" stroke="#94B4C1" strokeWidth="1.2" strokeOpacity="0.35" />
-            <circle cx="680" cy="150" r="46" fill="none" stroke="#EAE0CF" strokeWidth="1" strokeOpacity="0.25" />
-            <line x1="0" y1="265" x2="800" y2="265" stroke="#94B4C1" strokeWidth="1" strokeOpacity="0.25" />
-          </svg>
-          {/* Top accent competition ribbon */}
-          <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${theme.heroAccentBar}`} />
-        </div>
-
-        <div className="relative space-y-5">
-          {/* Top navigation & refresh bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Link
-              to="/dashboard/tournaments"
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-[#EAE0CF] transition hover:bg-white/15"
+    <>
+      <section className="w-full bg-white">
+        {/* Full-Width Broadcast Competition Banner */}
+        <div className={`relative w-full ${theme.heroBg} px-4 pb-6 pt-5 text-white sm:px-6 sm:pb-7 sm:pt-6 lg:px-10 xl:px-12`}>
+          {/* Subtle decorative pitch geometry */}
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+            <svg
+              viewBox="0 0 800 300"
+              preserveAspectRatio="none"
+              className={`h-full w-full ${theme.heroPatternOpacity}`}
             >
-              <span aria-hidden="true">&larr;</span>
-              <span>All Competitions</span>
-            </Link>
+              <defs>
+                <linearGradient id="stadium-beam" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#EAE0CF" stopOpacity="0.28" />
+                  <stop offset="100%" stopColor="#94B4C1" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <polygon points="520,0 800,0 800,300 380,300" fill="url(#stadium-beam)" />
+              <circle cx="680" cy="150" r="110" fill="none" stroke="#94B4C1" strokeWidth="1.2" strokeOpacity="0.35" />
+              <circle cx="680" cy="150" r="46" fill="none" stroke="#EAE0CF" strokeWidth="1" strokeOpacity="0.25" />
+              <line x1="0" y1="265" x2="800" y2="265" stroke="#94B4C1" strokeWidth="1" strokeOpacity="0.25" />
+            </svg>
+            <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${theme.heroAccentBar}`} />
+          </div>
+
+          <div className="relative space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-[#EAE0CF]/85">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#EAE0CF]" />
+                {tournament.campus} · Competition Hub
+              </span>
 
             <div className="flex flex-wrap items-center gap-2">
               {captainTeam && (
@@ -232,13 +227,14 @@ export function TournamentHeader({
               </div>
             </div>
           </div>
+          </div>
         </div>
-      </div>
+      </section>
 
-      {/* Responsive Competition Navigation Bar */}
+      {/* Sticky Full-Width Competition Navigation Bar */}
       <nav
         aria-label="Tournament sections"
-        className="rounded-b-2xl border-t border-slate-200 bg-slate-50/90 px-3 py-2.5 sm:px-6"
+        className="sticky top-14 z-20 w-full border-b border-slate-200 bg-white/95 px-3.5 py-2.5 shadow-2xs backdrop-blur-md sm:px-6 lg:px-10 xl:px-12"
       >
         <div
           role="tablist"
@@ -276,6 +272,6 @@ export function TournamentHeader({
           })}
         </div>
       </nav>
-    </section>
+    </>
   );
 }

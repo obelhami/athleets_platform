@@ -5,6 +5,7 @@ import { resolveTournamentKnockoutState } from '../../../utils/knockoutBracket';
 import { GroupStandingsSection } from '../GroupStandingsSection';
 import { KnockoutBracketTab } from '../KnockoutBracketTab';
 import { LeagueStandingsCard } from '../LeagueStandingsCard';
+import { LeagueWinnersPodium } from '../LeagueWinnersPodium';
 import { TournamentMarketBanner } from '../TournamentMarketBanner';
 import { PlayerAvatar, TeamCrest } from '../TournamentVisuals';
 import { FootballPlayerCard } from '../FootballPlayerCard';
@@ -515,22 +516,33 @@ export function PlayerOverviewSection({
         </section>
       )}
 
-      {/* Single League Leaderboard (Always visible for LIGA — includes all League teams) */}
+      {/* Single League Winners Podium + Full Leaderboard (Always visible for LIGA) */}
       {isLeague && (
-        <LeagueStandingsCard
-          tournament={tournament}
-          theme={theme}
-          teams={teams}
-          matches={matches}
-          loading={loadingTeams}
-          error={teamsError}
-          onRetry={onRetry}
-          myTeamId={myTeam?.id || ''}
-          onSelectTeam={onInspectTeam}
-        />
+        <div className="space-y-6">
+          <LeagueWinnersPodium
+            tournament={tournament}
+            teams={teams}
+            matches={matches}
+            myTeamId={myTeam?.id || ''}
+            loading={loadingTeams && teams.length === 0}
+            onSelectTeam={onInspectTeam}
+          />
+          <LeagueStandingsCard
+            tournament={tournament}
+            theme={theme}
+            teams={teams}
+            matches={matches}
+            loading={loadingTeams}
+            error={teamsError}
+            onRetry={onRetry}
+            myTeamId={myTeam?.id || ''}
+            onSelectTeam={onInspectTeam}
+            highlightTopThree
+          />
+        </div>
       )}
 
-      {/* Group Standings (Always visible for GROUPS — read-only independent table per group) */}
+      {/* Group Standings (Always visible for GROUPS — clean tables without group podiums on Overview) */}
       {!isLeague && (
         <GroupStandingsSection
           tournament={tournament}
@@ -546,6 +558,7 @@ export function PlayerOverviewSection({
           matchesError={matchesError}
           onRetryMatches={onRetry}
           onSelectTeam={onInspectTeam}
+          showGroupPodiums={false}
         />
       )}
 

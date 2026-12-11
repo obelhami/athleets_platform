@@ -1,6 +1,7 @@
 import { Button } from '../Button';
 import { Input } from '../Input';
 import { canCreateGroups } from '../../utils/permissions';
+import { GroupStandingsSection } from './GroupStandingsSection';
 import { PlayerAvatar, TeamCrest } from './TournamentVisuals';
 import { GroupSelect } from './selectors/GroupSelect';
 import { TeamSelect } from './selectors/TeamSelect';
@@ -15,9 +16,13 @@ export function GroupsTab({
   user,
   teams,
   groups,
+  matches = [],
   loadingGroups = false,
   groupsError = '',
   onRetryGroups,
+  loadingMatches = false,
+  matchesError = '',
+  onRetryMatches,
   generatingMissingGroups = false,
   onGenerateMissingGroups,
   resolveGroupName,
@@ -396,6 +401,24 @@ export function GroupsTab({
           </div>
         )}
       </div>
+
+      {/* Per-Group Top 3 Podiums, Complete Standings & Group Match Classifications */}
+      {groups.length > 0 && (
+        <GroupStandingsSection
+          tournament={tournament}
+          theme={theme}
+          groups={groups}
+          teams={teams}
+          matches={matches}
+          loadingGroups={loadingGroups}
+          groupsError={groupsError}
+          onRetryGroups={onRetryGroups}
+          loadingMatches={loadingMatches}
+          matchesError={matchesError}
+          onRetryMatches={onRetryMatches}
+          onSelectTeam={onViewTeamRoster}
+        />
+      )}
 
       {/* Unassigned Clubs Pool */}
       {unassignedTeams.length > 0 && (

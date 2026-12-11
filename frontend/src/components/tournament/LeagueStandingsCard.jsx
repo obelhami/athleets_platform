@@ -29,6 +29,7 @@ export function LeagueStandingsCard({
   loadingMessage = 'Loading league standings...',
   includeMatchTeamsAsFallback = true,
   footerNote = '',
+  highlightTopThree = false,
 }) {
   const standings = useMemo(
     () => computeStandings(teams, matches, { includeMatchTeamsAsFallback }),
@@ -179,15 +180,56 @@ export function LeagueStandingsCard({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {standings.map((row, index) => {
+                  const rank = index + 1;
                   const isMine = myTeamId && row.teamId === myTeamId;
-                  const stickyCellBg = isMine ? 'bg-[#f6f1e8]' : 'bg-white';
+                  const showMedal = highlightTopThree && finishedCount > 0 && rank <= 3;
+                  const isFinalChampion = showMedal && rank === 1 && tournament?.status === 'COMPLETED';
+
+                  const rowBgClass = isMine
+                    ? 'bg-[#EAE0CF]/35 font-semibold'
+                    : showMedal && rank === 1
+                      ? 'bg-[#fef9ec]/75 hover:bg-[#fef3d6]/70'
+                      : showMedal && rank === 2
+                        ? 'bg-slate-50/90 hover:bg-slate-100/80'
+                        : showMedal && rank === 3
+                          ? 'bg-[#fdf6ef]/75 hover:bg-[#faebd9]/70'
+                          : 'hover:bg-slate-50/80';
+
+                  const stickyCellBg = isMine
+                    ? 'bg-[#f6f1e8]'
+                    : showMedal && rank === 1
+                      ? 'bg-[#fef9ec]'
+                      : showMedal && rank === 2
+                        ? 'bg-slate-50'
+                        : showMedal && rank === 3
+                          ? 'bg-[#fdf6ef]'
+                          : 'bg-white';
+
+                  const rankBadgeClass =
+                    showMedal && rank === 1
+                      ? 'bg-gradient-to-br from-[#d4af6a] to-[#b68d40] text-white shadow-2xs'
+                      : showMedal && rank === 2
+                        ? 'bg-slate-300 text-slate-800'
+                        : showMedal && rank === 3
+                          ? 'bg-[#d4a373] text-white'
+                          : '';
+
                   return (
                     <tr
                       key={row.teamId}
-                      className={isMine ? 'bg-[#EAE0CF]/35 font-semibold' : 'hover:bg-slate-50/80'}
+                      data-rank={rank}
+                      className={rowBgClass}
                     >
                       <td className={`sticky left-0 z-10 py-2.5 pr-1.5 text-center font-extrabold text-[#213448] sm:pr-2 ${stickyCellBg}`}>
-                        {index + 1}
+                        {showMedal ? (
+                          <span
+                            className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-black ${rankBadgeClass}`}
+                          >
+                            {rank}
+                          </span>
+                        ) : (
+                          rank
+                        )}
                       </td>
                       <td className={`sticky left-8 z-10 max-w-[160px] py-2.5 pr-2 sm:left-10 sm:max-w-[220px] sm:pr-3 ${stickyCellBg}`}>
                         <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
@@ -203,6 +245,17 @@ export function LeagueStandingsCard({
                           ) : (
                             <span className="truncate font-bold text-[#213448]">
                               {row.team?.name || 'Club'}
+                            </span>
+                          )}
+                          {showMedal && rank === 1 && (
+                            <span
+                              className={`hidden shrink-0 rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider sm:inline-block ${
+                                isFinalChampion
+                                  ? 'border border-[#d4af6a]/70 bg-[#213448] text-[#f6dfa8]'
+                                  : 'border border-[#d4af6a]/60 bg-[#fef3d6] text-[#8a651d]'
+                              }`}
+                            >
+                              {isFinalChampion ? 'Champion' : 'Leader'}
                             </span>
                           )}
                           {isMine && (

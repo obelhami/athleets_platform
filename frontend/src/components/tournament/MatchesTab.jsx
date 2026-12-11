@@ -4,6 +4,7 @@ import {
   calculateExpectedFixtures,
   getMatchDisplayStatus,
 } from '../../utils/matchSchedule';
+import { getKnockoutStageLabel, KNOCKOUT_ROUNDS } from '../../utils/knockoutBracket';
 import { MatchCard } from './MatchCard';
 
 function groupMatchesByRound(matchList) {
@@ -94,7 +95,11 @@ export function MatchesTab({
       const s = getMatchDisplayStatus(m);
       if (statusFilter !== 'ALL' && s !== statusFilter) return false;
       if (legFilter !== 'ALL' && String(m.legNumber || 1) !== legFilter) return false;
-      if (!isLeague && groupFilter !== 'ALL' && m.groupId !== groupFilter) return false;
+      if (!isLeague && groupFilter === 'KNOCKOUT') {
+        if (m.groupId || m.stage === 'GROUP') return false;
+      } else if (!isLeague && groupFilter !== 'ALL' && m.groupId !== groupFilter) {
+        return false;
+      }
       return true;
     });
   }, [matches, statusFilter, legFilter, groupFilter, isLeague]);
@@ -151,8 +156,28 @@ export function MatchesTab({
         rounds: groupMatchesByRound(section.matches),
       }));
 
-    return { grouped, otherStage };
+    const stageOrder = new Map(KNOCKOUT_ROUNDS.map((r, idx) => [r.stage, idx]));
+    const knockoutByStage = new Map();
+    for (const m of otherStage) {
+      const st = m.stage || 'PLAYOFF';
+      if (!knockoutByStage.has(st)) knockoutByStage.set(st, []);
+      knockoutByStage.get(st).push(m);
+    }
+    const knockoutStages = Array.from(knockoutByStage.entries())
+      .sort((a, b) => (stageOrder.get(a[0]) ?? 99) - (stageOrder.get(b[0]) ?? 99))
+      .map(([stage, stageMatches]) => ({
+        stage,
+        label: getKnockoutStageLabel(stage),
+        matches: stageMatches,
+      }));
+
+    return { grouped, otherStage, knockoutStages };
   }, [isLeague, groups, filteredMatches]);
+
+  const knockoutTotalCount = useMemo(
+    () => (isLeague ? 0 : matches.filter((m) => !m.groupId && m.stage !== 'GROUP').length),
+    [isLeague, matches]
+  );
 
   const availableGroupTabs = useMemo(() => {
     if (isLeague) return [];
@@ -473,7 +498,7 @@ export function MatchesTab({
             )}
           </div>
 
-          {!isLeague && availableGroupTabs.length > 1 && (
+          {!isLeague && (availableGroupTabs.length > 1 || knockoutTotalCount > 0) && (
             <div className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 pt-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <button
                 type="button"
@@ -484,8 +509,22 @@ export function MatchesTab({
                     : 'border border-slate-200 bg-slate-50 text-[#547792] hover:text-[#213448]'
                 }`}
               >
-                All Groups
+                All Stages
               </button>
+              {knockoutTotalCount > 0 && (
+                <button
+                  type="button"
+                  data-testid="matches-filter-knockout"
+                  onClick={() => setGroupFilter('KNOCKOUT')}
+                  className={`min-h-[34px] shrink-0 rounded-lg px-3 py-1 text-xs font-bold transition ${
+                    groupFilter === 'KNOCKOUT'
+                      ? 'bg-[#213448] text-[#EAE0CF]'
+                      : 'border border-[#94B4C1]/60 bg-[#EAE0CF]/40 text-[#213448] hover:bg-[#EAE0CF]/70'
+                  }`}
+                >
+                  Knockout Stage ({knockoutTotalCount})
+                </button>
+              )}
               {availableGroupTabs.map((g) => (
                 <button
                   key={g.id}
@@ -636,19 +675,51 @@ export function MatchesTab({
             </section>
           ))}
 
-          {groupSections.otherStage.length > 0 && (
-            <section className="space-y-3">
-              <h4 className="text-sm font-extrabold text-[#213448]">Knockout / Other Matches</h4>
-              <div className="grid gap-4 xl:grid-cols-2">
-                {groupSections.otherStage.map((match) => (
-                  <MatchCard
-                    key={match.id}
-                    match={match}
-                    theme={theme}
-                    isLeague={false}
-                    canSchedule={canManageMatches}
-                    onSaveSchedule={onSaveMatchSchedule}
-                  />
+          {groupSections.knockoutStages.length > 0 && (
+            <section
+              data-testid="matches-knockout-section"
+              className="overflow-hidden rounded-2xl border border-[#213448]/20 bg-white shadow-2xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#152436] via-[#213448] to-[#2c4660] px-5 py-3.5 text-white">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-[#EAE0CF]">
+                    Knockout Stage Fixtures
+                  </p>
+                  <h4 className="mt-0.5 text-base font-extrabold tracking-tight">
+                    Elimination Rounds
+                  </h4>
+                </div>
+                <span className="rounded-full border border-[#EAE0CF]/40 bg-[#EAE0CF]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#EAE0CF]">
+                  {groupSections.otherStage.length}{' '}
+                  {groupSections.otherStage.length === 1 ? 'Match' : 'Matches'}
+                </span>
+              </div>
+
+              <div className="space-y-5 p-4 sm:p-5">
+                {groupSections.knockoutStages.map((stageGroup) => (
+                  <div key={stageGroup.stage} className="space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                      <h5 className="text-xs font-extrabold uppercase tracking-wider text-[#213448]">
+                        {stageGroup.label}
+                      </h5>
+                      <span className="text-[11px] font-semibold text-[#547792]">
+                        {stageGroup.matches.length}{' '}
+                        {stageGroup.matches.length === 1 ? 'fixture' : 'fixtures'}
+                      </span>
+                    </div>
+                    <div className="grid gap-4 xl:grid-cols-2">
+                      {stageGroup.matches.map((match) => (
+                        <MatchCard
+                          key={match.id}
+                          match={match}
+                          theme={theme}
+                          isLeague={false}
+                          canSchedule={canManageMatches}
+                          onSaveSchedule={onSaveMatchSchedule}
+                        />
+                      ))}
+                    </div>
+                  </div>
                 ))}
               </div>
             </section>

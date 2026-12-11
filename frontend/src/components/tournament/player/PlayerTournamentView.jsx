@@ -687,8 +687,8 @@ export function PlayerTournamentView({ tournamentId, user }) {
 
   if (loadingTournament) {
     return (
-      <div className="flex min-h-[260px] items-center justify-center rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-        <div className="flex items-center gap-3 text-sm font-semibold text-[#213448]">
+      <div className="flex min-h-[320px] w-full flex-1 items-center justify-center p-4 sm:p-6 lg:p-10">
+        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-6 py-5 text-sm font-semibold text-[#213448] shadow-2xs">
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#94B4C1] border-t-[#213448]" />
           Loading competition hub...
         </div>
@@ -698,19 +698,21 @@ export function PlayerTournamentView({ tournamentId, user }) {
 
   if (tournamentError || !tournament) {
     return (
-      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-        <div
-          role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-        >
-          {tournamentError || 'Tournament not found or not available for your campus.'}
+      <div className="w-full p-4 sm:p-6 lg:p-10">
+        <div className="mx-auto max-w-2xl space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
+          <div
+            role="alert"
+            className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          >
+            {tournamentError || 'Tournament not found or not available for your campus.'}
+          </div>
+          <Link
+            to="/dashboard/tournaments"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#213448] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#547792]"
+          >
+            &larr; Back to Dashboard
+          </Link>
         </div>
-        <Link
-          to="/dashboard/tournaments"
-          className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#213448] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#547792]"
-        >
-          &larr; Back to Tournaments
-        </Link>
       </div>
     );
   }
@@ -724,12 +726,11 @@ export function PlayerTournamentView({ tournamentId, user }) {
     : 0;
 
   return (
-    <div className="space-y-6">
-      {/* Broadcast Competition Header (FIFA World Cup / UEFA Champions League Inspired) */}
-      <section className="rounded-2xl border border-[#213448]/15 bg-[#152436] shadow-md">
-        <div className={`relative rounded-t-2xl ${theme.heroBg} px-4 pb-5 pt-4 text-white sm:px-7 sm:pb-7 sm:pt-6`}>
-          {/* Original decorative pitch & floodlight geometry (clipped separately so dropdowns stay visible) */}
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-t-2xl">
+    <div className="flex w-full min-w-0 flex-1 flex-col">
+      {/* Full-Width Broadcast Competition Header */}
+      <section className="w-full bg-[#152436]">
+        <div className={`relative w-full ${theme.heroBg} px-4 pb-6 pt-5 text-white sm:px-6 sm:pb-7 sm:pt-6 lg:px-10 xl:px-12`}>
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
             <svg
               viewBox="0 0 900 320"
               preserveAspectRatio="none"
@@ -746,20 +747,15 @@ export function PlayerTournamentView({ tournamentId, user }) {
               <circle cx="755" cy="160" r="54" fill="none" stroke="#EAE0CF" strokeWidth="1" strokeOpacity="0.3" />
               <line x1="0" y1="278" x2="900" y2="278" stroke="#94B4C1" strokeWidth="1" strokeOpacity="0.28" />
             </svg>
-            {/* Championship Top Ribbon */}
             <div className={`absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r ${theme.heroAccentBar}`} />
           </div>
 
           <div className="relative space-y-5">
-            {/* Top Utility Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <Link
-                to="/dashboard/tournaments"
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-[#EAE0CF] transition hover:bg-white/15"
-              >
-                <span aria-hidden="true">&larr;</span>
-                <span>All Competitions</span>
-              </Link>
+              <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-[#EAE0CF]/85">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#EAE0CF]" />
+                {tournament.campus} · Competition Hub
+              </span>
 
               <div className="flex flex-wrap items-center gap-2">
                 {myTeam && (
@@ -906,12 +902,13 @@ export function PlayerTournamentView({ tournamentId, user }) {
             </div>
           </div>
         </div>
+      </section>
 
-        {/* Dark Navy Broadcast Navigation Bar (Strictly the 6 PLAYER Tabs) */}
-        <nav
-          aria-label="Player tournament sections"
-          className="rounded-b-2xl border-t border-white/10 bg-[#1a2c40] px-3 py-2.5 sm:px-6"
-        >
+      {/* Sticky Full-Width Dark Navy Broadcast Navigation Bar */}
+      <nav
+        aria-label="Player tournament sections"
+        className="sticky top-14 z-20 w-full border-b border-white/10 bg-[#1a2c40]/95 px-3.5 py-2.5 shadow-sm backdrop-blur-md sm:px-6 lg:px-10 xl:px-12"
+      >
           <div
             role="tablist"
             className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -947,10 +944,13 @@ export function PlayerTournamentView({ tournamentId, user }) {
               );
             })}
           </div>
-        </nav>
-      </section>
+      </nav>
 
-      {/* Active Section Content */}
+      {/* Active Section Content (Full-Width Arena Canvas) */}
+      <div
+        data-testid="tournament-content-area"
+        className="w-full min-w-0 flex-1 space-y-6 px-4 py-5 sm:px-6 sm:py-6 lg:px-10 xl:px-12"
+      >
       {activeTab === 'overview' && (
         <PlayerOverviewSection
           tournament={tournament}
@@ -1101,6 +1101,7 @@ export function PlayerTournamentView({ tournamentId, user }) {
           onRetryPlayers={loadCompetitionData}
         />
       )}
+      </div>
 
       <PlayerProfileModal
         entry={activePlayerEntry}

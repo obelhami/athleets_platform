@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getUserAvatarUrl } from '../../services/auth';
 import { formatCompetitionDate } from '../../utils/tournamentTheme';
 import { getCardClassificationLabel } from '../../utils/playerCardClassification';
@@ -211,6 +212,9 @@ export function PlayerAvatar({ player, size = 'md' }) {
 
 /**
  * Modal showing the Athleets Ultimate Collectible Shield Card and real API profile fields.
+ * Rendered via React Portal into document.body so it is always centered in the browser
+ * viewport regardless of scroll position or ancestor overflow/transform rules, with
+ * leak-free background scroll locking and scrollbar-width compensation.
  */
 export function PlayerProfileModal({
   entry,
@@ -219,27 +223,86 @@ export function PlayerProfileModal({
   playerCardThemesById = null,
 }) {
   const [closing, setClosing] = useState(false);
+  const closeTimerRef = useRef(null);
+  const isOpen = Boolean(entry);
 
+  const clearPendingCloseTimer = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  }, []);
+
+  const handleRequestClose = useCallback(() => {
+    if (closing) return;
+    setClosing(true);
+    clearPendingCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      onClose();
+    }, 160);
+  }, [closing, clearPendingCloseTimer, onClose]);
+
+  // Reset closing state when a new player card opens & clean up timer on unmount
   useEffect(() => {
-    if (!entry) return undefined;
     setClosing(false);
+    clearPendingCloseTimer();
+    return clearPendingCloseTimer;
+  }, [entry, clearPendingCloseTimer]);
+
+  // Escape key handler
+  useEffect(() => {
+    if (!isOpen) return undefined;
     function onKeyDown(e) {
       if (e.key === 'Escape') {
-        setClosing(true);
-        window.setTimeout(onClose, 160);
+        handleRequestClose();
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [entry, onClose]);
+  }, [isOpen, handleRequestClose]);
+
+  // Lock background page scrolling while modal is open, prevent scrollbar layout shift,
+  // and guarantee exact scroll position is preserved when closing.
+  useEffect(() => {
+    if (!isOpen) return undefined;
+
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    const html = document.documentElement;
+    const body = document.body;
+    const scrollbarWidth = Math.max(0, window.innerWidth - html.clientWidth);
+
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlScrollBehavior = html.style.scrollBehavior;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyPaddingRight = body.style.paddingRight;
+    const prevBodyTouchAction = body.style.touchAction;
+
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    body.style.touchAction = 'none';
+    if (scrollbarWidth > 0) {
+      const computedPad = Number.parseFloat(window.getComputedStyle(body).paddingRight) || 0;
+      body.style.paddingRight = `${computedPad + scrollbarWidth}px`;
+    }
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      body.style.paddingRight = prevBodyPaddingRight;
+      body.style.touchAction = prevBodyTouchAction;
+
+      // Ensure exact scroll position is preserved without smooth-scroll drift
+      const currentY = window.scrollY || window.pageYOffset || 0;
+      if (Math.abs(currentY - scrollY) > 1) {
+        html.style.scrollBehavior = 'auto';
+        window.scrollTo(0, scrollY);
+        html.style.scrollBehavior = prevHtmlScrollBehavior;
+      }
+    };
+  }, [isOpen]);
 
   if (!entry) return null;
-
-  function handleRequestClose() {
-    if (closing) return;
-    setClosing(true);
-    window.setTimeout(onClose, 160);
-  }
 
   const { user: player, role, team, teamName, groupName, joinedAt } = entry;
   const playerId = player?.id || player?.playerId || '';
@@ -253,116 +316,127 @@ export function PlayerProfileModal({
     ? `${player.firstName || ''} ${player.lastName || ''}`.trim() || player.intraLogin || player.email
     : 'Unknown Player';
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="player-profile-title"
+      data-testid="player-profile-modal-backdrop"
       data-closing={closing ? 'true' : 'false'}
       onClick={handleRequestClose}
-      className="athleets-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#091320]/80 p-3 backdrop-blur-sm sm:p-4"
+      className="athleets-modal-backdrop fixed inset-0 z-[100] flex items-center justify-center overscroll-contain bg-[#091320]/80 p-3 backdrop-blur-sm sm:p-4"
     >
       <div
+        data-testid="player-profile-modal-panel"
         data-closing={closing ? 'true' : 'false'}
         onClick={(e) => e.stopPropagation()}
-        className="athleets-modal-panel flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-[#94B4C1]/35 bg-white shadow-2xl"
+        className="athleets-modal-panel flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-[#94B4C1]/35 bg-white shadow-2xl"
       >
-        {/* Full Collectible Shield Card Showcase Stage */}
-        <div className="shrink-0 overflow-y-auto bg-[radial-gradient(ellipse_at_top,_#1e344b_0%,_#101d2c_58%,_#0a131f_100%)] px-4 pb-5 pt-3.5">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <span
-              data-testid="player-profile-classification-badge"
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-wider ${
-                resolvedTheme === 'legend'
-                  ? 'border-[#f6dfa8]/70 bg-[#38290e]/90 text-[#f6dfa8]'
-                  : resolvedTheme === 'special'
-                    ? 'border-[#7dd3fc]/70 bg-[#0d2a49]/90 text-[#bae6fd]'
-                    : 'border-white/20 bg-white/10 text-[#EAE0CF]'
-              }`}
-            >
-              {classificationLabel}
-            </span>
-            <h3 id="player-profile-title" className="sr-only">
-              {fullName}
-            </h3>
-            <button
-              type="button"
-              onClick={handleRequestClose}
-              aria-label="Close player profile"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-white/10 text-[#EAE0CF] transition hover:bg-white/20 hover:text-white"
-            >
-              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-
-          <FootballPlayerCard
-            player={player}
-            role={role}
-            team={team}
-            teamName={teamName}
-            groupName={groupName}
-            stats={resolvedStats}
-            variant="full"
-            theme={resolvedTheme}
-            testId="player-profile-modal-card"
-          />
+        {/* Always-visible Modal Header Bar */}
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#101d2c] px-4 py-3">
+          <span
+            data-testid="player-profile-classification-badge"
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-wider ${
+              resolvedTheme === 'legend'
+                ? 'border-[#f6dfa8]/70 bg-[#38290e]/90 text-[#f6dfa8]'
+                : resolvedTheme === 'special'
+                  ? 'border-[#7dd3fc]/70 bg-[#0d2a49]/90 text-[#bae6fd]'
+                  : 'border-white/20 bg-white/10 text-[#EAE0CF]'
+            }`}
+          >
+            {classificationLabel}
+          </span>
+          <h3 id="player-profile-title" className="sr-only">
+            {fullName}
+          </h3>
+          <button
+            type="button"
+            onClick={handleRequestClose}
+            aria-label="Close player profile"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-white/10 text-[#EAE0CF] transition hover:bg-white/20 hover:text-white"
+          >
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
         </div>
 
-        <div className="space-y-4 overflow-y-auto p-4 sm:p-5">
-          <dl className="divide-y divide-slate-100 text-sm">
-            <div className="flex items-center justify-between gap-4 py-2">
-              <dt className="text-xs font-semibold uppercase tracking-wider text-[#547792]">Team</dt>
-              <dd className="truncate font-bold text-[#213448]">{team?.name || teamName || '—'}</dd>
-            </div>
-            {groupName && (
-              <div className="flex items-center justify-between gap-4 py-2">
-                <dt className="text-xs font-semibold uppercase tracking-wider text-[#547792]">Group</dt>
-                <dd className="font-semibold text-[#213448]">{groupName}</dd>
-              </div>
-            )}
-            {role && (
-              <div className="flex items-center justify-between gap-4 py-2">
-                <dt className="text-xs font-semibold uppercase tracking-wider text-[#547792]">Squad Role</dt>
-                <dd className="font-semibold text-[#213448]">{role}</dd>
-              </div>
-            )}
-            {player?.email && (
-              <div className="flex items-center justify-between gap-4 py-2">
-                <dt className="text-xs font-semibold uppercase tracking-wider text-[#547792]">Email</dt>
-                <dd className="min-w-0 break-all text-right font-medium text-[#213448]">{player.email}</dd>
-              </div>
-            )}
-            {joinedAt && (
-              <div className="flex items-center justify-between gap-4 py-2">
-                <dt className="text-xs font-semibold uppercase tracking-wider text-[#547792]">Registered</dt>
-                <dd className="font-medium text-[#213448]">{formatCompetitionDate(joinedAt)}</dd>
-              </div>
-            )}
-          </dl>
+        {/* Single Smooth Scrollable Body (Card Showcase + Real Profile Details) */}
+        <div
+          data-testid="player-profile-modal-scroll"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y"
+        >
+          {/* Full Collectible Shield Card Showcase Stage */}
+          <div className="bg-[radial-gradient(ellipse_at_top,_#1e344b_0%,_#101d2c_58%,_#0a131f_100%)] px-4 pb-5 pt-3.5">
+            <FootballPlayerCard
+              player={player}
+              role={role}
+              team={team}
+              teamName={teamName}
+              groupName={groupName}
+              stats={resolvedStats}
+              variant="full"
+              theme={resolvedTheme}
+              testId="player-profile-modal-card"
+            />
+          </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
-            {player?.intraLogin && (
-              <a
-                href={`https://profile.intra.42.fr/users/${encodeURIComponent(player.intraLogin)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#94B4C1] bg-[#EAE0CF]/40 px-3.5 py-2 text-xs font-semibold text-[#213448] transition hover:bg-[#EAE0CF]"
+          <div className="space-y-4 p-4 sm:p-5">
+            <dl className="divide-y divide-slate-100 text-sm">
+              <div className="flex items-center justify-between gap-4 py-2">
+                <dt className="text-xs font-semibold uppercase tracking-wider text-[#547792]">Team</dt>
+                <dd className="truncate font-bold text-[#213448]">{team?.name || teamName || '—'}</dd>
+              </div>
+              {groupName && (
+                <div className="flex items-center justify-between gap-4 py-2">
+                  <dt className="text-xs font-semibold uppercase tracking-wider text-[#547792]">Group</dt>
+                  <dd className="font-semibold text-[#213448]">{groupName}</dd>
+                </div>
+              )}
+              {role && (
+                <div className="flex items-center justify-between gap-4 py-2">
+                  <dt className="text-xs font-semibold uppercase tracking-wider text-[#547792]">Squad Role</dt>
+                  <dd className="font-semibold text-[#213448]">{role}</dd>
+                </div>
+              )}
+              {player?.email && (
+                <div className="flex items-center justify-between gap-4 py-2">
+                  <dt className="text-xs font-semibold uppercase tracking-wider text-[#547792]">Email</dt>
+                  <dd className="min-w-0 break-all text-right font-medium text-[#213448]">{player.email}</dd>
+                </div>
+              )}
+              {joinedAt && (
+                <div className="flex items-center justify-between gap-4 py-2">
+                  <dt className="text-xs font-semibold uppercase tracking-wider text-[#547792]">Registered</dt>
+                  <dd className="font-medium text-[#213448]">{formatCompetitionDate(joinedAt)}</dd>
+                </div>
+              )}
+            </dl>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
+              {player?.intraLogin && (
+                <a
+                  href={`https://profile.intra.42.fr/users/${encodeURIComponent(player.intraLogin)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#94B4C1] bg-[#EAE0CF]/40 px-3.5 py-2 text-xs font-semibold text-[#213448] transition hover:bg-[#EAE0CF]"
+                >
+                  42 Intra Profile &#8599;
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={handleRequestClose}
+                className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#213448] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#547792]"
               >
-                42 Intra Profile &#8599;
-              </a>
-            )}
-            <button
-              type="button"
-              onClick={handleRequestClose}
-              className="inline-flex min-h-[38px] items-center justify-center rounded-lg bg-[#213448] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#547792]"
-            >
-              Close
-            </button>
+                Close
+              </button>
+            </div>
           </div>
         </div>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

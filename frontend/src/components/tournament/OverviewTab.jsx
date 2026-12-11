@@ -5,6 +5,7 @@ import { resolveTournamentKnockoutState } from '../../utils/knockoutBracket';
 import { GroupStandingsSection } from './GroupStandingsSection';
 import { KnockoutBracketTab } from './KnockoutBracketTab';
 import { LeagueStandingsCard } from './LeagueStandingsCard';
+import { LeagueWinnersPodium } from './LeagueWinnersPodium';
 import { TournamentLifecyclePanel } from './TournamentLifecyclePanel';
 import { TournamentMarketBanner } from './TournamentMarketBanner';
 import { PlayerAvatar, TeamCrest } from './TournamentVisuals';
@@ -162,6 +163,32 @@ export function OverviewTab({
           </p>
         </div>
       </div>
+
+      {/* League Winners Podium + Full Standings Table (Near top of League Overview) */}
+      {isLeague && (
+        <div className="space-y-6">
+          <LeagueWinnersPodium
+            tournament={tournament}
+            teams={teams}
+            matches={matches}
+            myTeamId={captainTeam?.id || ''}
+            loading={loadingMatches && matches.length === 0 && teams.length === 0}
+            onSelectTeam={onSelectTeamRoster}
+          />
+          <LeagueStandingsCard
+            tournament={tournament}
+            theme={theme}
+            teams={teams}
+            matches={matches}
+            myTeamId={captainTeam?.id || ''}
+            loading={loadingMatches && matches.length === 0 && teams.length === 0}
+            matchesError={matchesError}
+            onRetryMatches={onRetryMatches}
+            onSelectTeam={onSelectTeamRoster}
+            highlightTopThree
+          />
+        </div>
+      )}
 
       {/* Format Rules & Officials */}
       <div className="grid gap-5 lg:grid-cols-12">
@@ -416,18 +443,7 @@ export function OverviewTab({
         </section>
       )}
 
-      {/* Single League Leaderboard (Always visible for LIGA — includes all League teams) */}
-      {isLeague && (
-        <LeagueStandingsCard
-          tournament={tournament}
-          theme={theme}
-          teams={teams}
-          matches={matches}
-          onSelectTeam={onSelectTeamRoster}
-        />
-      )}
-
-      {/* Group Standings (Always visible for GROUPS — independent table per group) */}
+      {/* Group Standings (Always visible for GROUPS — clean tables without group podiums on Overview) */}
       {!isLeague && (
         <GroupStandingsSection
           tournament={tournament}
@@ -442,6 +458,7 @@ export function OverviewTab({
           matchesError={matchesError}
           onRetryMatches={onRetryMatches}
           onSelectTeam={onSelectTeamRoster}
+          showGroupPodiums={false}
         />
       )}
 

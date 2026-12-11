@@ -40,7 +40,10 @@ import { GroupsTab } from '../../components/tournament/GroupsTab';
 import { PlayersTab } from '../../components/tournament/PlayersTab';
 import { MatchesTab } from '../../components/tournament/MatchesTab';
 import { KnockoutBracketTab } from '../../components/tournament/KnockoutBracketTab';
-import { resolveTournamentKnockoutState } from '../../utils/knockoutBracket';
+import {
+  getKnockoutStageLabel,
+  resolveTournamentKnockoutState,
+} from '../../utils/knockoutBracket';
 import {
   MATCH_UPDATED_EVENT,
   MATCH_UPDATED_STORAGE_KEY,
@@ -171,6 +174,9 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
   const [generatingFixtures, setGeneratingFixtures] = useState(false);
   const [generateFixturesError, setGenerateFixturesError] = useState('');
   const [generateFixturesSuccess, setGenerateFixturesSuccess] = useState('');
+  const [syncingKnockoutFixtures, setSyncingKnockoutFixtures] = useState(false);
+  const autoKnockoutInFlightRef = useRef(false);
+  const attemptedKnockoutKeysRef = useRef(new Set());
 
   // Modals
   const [activePlayerEntry, setActivePlayerEntry] = useState(null);
@@ -1216,6 +1222,100 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
 
   const theme = useMemo(() => getTournamentTheme(tournament), [tournament]);
 
+  const canManageMatches = Boolean(
+    tournament &&
+      (user.role === ROLES.SUPER_USER ||
+        (user.role === ROLES.BDS &&
+          tournament.bdsId === user.id &&
+          tournament.campus === user.campus))
+  );
+
+  const knockoutState = useMemo(() => {
+    if (!tournament || tournament.format !== 'GROUPS') return null;
+    return resolveTournamentKnockoutState(tournament, groups, teams, matches);
+  }, [tournament, groups, teams, matches]);
+
+  // Automatic, strictly idempotent persistence of ready knockout fixtures via existing POST /api/matches
+  // Runs ONLY for authorized organizers (SUPER_USER / tournament-owning BDS) and never duplicates existing matches.
+  useEffect(() => {
+    if (
+      !canManageMatches ||
+      !tournament ||
+      tournament.format !== 'GROUPS' ||
+      tournament.status === 'CANCELLED' ||
+      loadingTournament ||
+      loadingTeams ||
+      loadingGroups ||
+      loadingMatches ||
+      autoKnockoutInFlightRef.current ||
+      !knockoutState?.pendingFixturesToCreate?.length
+    ) {
+      return;
+    }
+
+    const toCreate = knockoutState.pendingFixturesToCreate.filter(
+      (item) => item.dedupeKey && !attemptedKnockoutKeysRef.current.has(item.dedupeKey)
+    );
+    if (toCreate.length === 0) return;
+
+    let cancelled = false;
+    autoKnockoutInFlightRef.current = true;
+    setSyncingKnockoutFixtures(true);
+    for (const item of toCreate) {
+      attemptedKnockoutKeysRef.current.add(item.dedupeKey);
+    }
+
+    (async () => {
+      const created = [];
+      for (const item of toCreate) {
+        if (cancelled) break;
+        try {
+          const res = await createMatch({
+            tournamentId: tournament.id,
+            stage: item.stage,
+            roundNumber: item.roundNumber,
+            homeTeamId: item.homeTeamId,
+            awayTeamId: item.awayTeamId,
+            groupId: null,
+            scheduledAt: null,
+          });
+          if (res?.match) {
+            created.push(res.match);
+          }
+        } catch {
+          // Non-fatal: keep calculated bracket visible; do not retry infinitely on backend rejection
+        }
+      }
+
+      if (!cancelled && created.length > 0) {
+        const stages = Array.from(new Set(created.map((m) => getKnockoutStageLabel(m.stage))));
+        toast.success(
+          `Created ${created.length} ${stages.join(' / ')} fixture${created.length === 1 ? '' : 's'} automatically.`
+        );
+        await reloadMatchesFromApi();
+        await refreshTournamentMetadata();
+      }
+    })().finally(() => {
+      autoKnockoutInFlightRef.current = false;
+      if (!cancelled) {
+        setSyncingKnockoutFixtures(false);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    canManageMatches,
+    tournament,
+    loadingTournament,
+    loadingTeams,
+    loadingGroups,
+    loadingMatches,
+    knockoutState,
+    toast,
+  ]);
+
   const tabs = useMemo(() => {
     if (!tournament) return [];
     const list = [
@@ -1233,11 +1333,10 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         label: 'Groups',
         badge: groups.length > 0 ? groups.length : null,
       });
-      const knockoutInfo = resolveTournamentKnockoutState(tournament, groups, teams, matches);
       list.push({
         id: 'knockout',
         label: 'Knockout',
-        badge: knockoutInfo.tabBadge,
+        badge: knockoutState?.tabBadge ?? null,
       });
     }
 
@@ -1274,6 +1373,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     groups,
     loadedPlayersCount,
     matches,
+    knockoutState,
     isOrganizer,
     captainTeam,
   ]);
@@ -1286,8 +1386,8 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
 
   if (loadingTournament) {
     return (
-      <div className="flex min-h-[260px] items-center justify-center rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-        <div className="flex items-center gap-3 text-sm font-semibold text-[#213448]">
+      <div className="flex min-h-[320px] w-full flex-1 items-center justify-center p-4 sm:p-6 lg:p-10">
+        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-6 py-5 text-sm font-semibold text-[#213448] shadow-2xs">
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#94B4C1] border-t-[#213448]" />
           Loading competition workspace...
         </div>
@@ -1297,19 +1397,21 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
 
   if (tournamentError || !tournament) {
     return (
-      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-        <div
-          role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-        >
-          {tournamentError || 'Tournament not found or not accessible for your account.'}
+      <div className="w-full p-4 sm:p-6 lg:p-10">
+        <div className="mx-auto max-w-2xl space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
+          <div
+            role="alert"
+            className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          >
+            {tournamentError || 'Tournament not found or not accessible for your account.'}
+          </div>
+          <Link
+            to="/dashboard/tournaments"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#213448] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#547792]"
+          >
+            &larr; Back to Dashboard
+          </Link>
         </div>
-        <Link
-          to="/dashboard/tournaments"
-          className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#213448] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#547792]"
-        >
-          &larr; Back to Tournaments
-        </Link>
       </div>
     );
   }
@@ -1319,14 +1421,8 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     tournament.bdsId === user.id &&
     tournament.campus === user.campus;
 
-  const canManageMatches =
-    user.role === ROLES.SUPER_USER ||
-    (user.role === ROLES.BDS &&
-      tournament.bdsId === user.id &&
-      tournament.campus === user.campus);
-
   return (
-    <div className="space-y-6">
+    <div className="flex w-full min-w-0 flex-1 flex-col">
       <TournamentHeader
         tournament={tournament}
         allTournaments={allTournaments}
@@ -1349,6 +1445,10 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         onTransitionStatus={handleTransitionTournamentStatus}
       />
 
+      <div
+        data-testid="tournament-content-area"
+        className="w-full min-w-0 flex-1 space-y-6 px-4 py-5 sm:px-6 sm:py-6 lg:px-10 xl:px-12"
+      >
       {activeTab === 'overview' && (
         <OverviewTab
           tournament={tournament}
@@ -1424,9 +1524,13 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
           user={user}
           teams={teams}
           groups={groups}
+          matches={matches}
           loadingGroups={loadingGroups}
           groupsError={groupsError}
           onRetryGroups={reloadGroupsFromApi}
+          loadingMatches={loadingMatches}
+          matchesError={matchesError}
+          onRetryMatches={reloadMatchesFromApi}
           resolveGroupName={resolveGroupName}
           groupName={groupName}
           setGroupName={setGroupName}
@@ -1465,6 +1569,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
           loadingGroups={loadingGroups}
           myTeamId={captainTeam?.id || ''}
           isOrganizer={isOrganizer}
+          syncingKnockoutFixtures={syncingKnockoutFixtures}
           onGoToManagement={isOrganizer ? () => setActiveTab('management') : undefined}
           onGoToGroups={() => setActiveTab('groups')}
         />
@@ -1621,6 +1726,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
           onRefreshMarketStatus={() => loadTournamentMarketStatus({ silent: false })}
         />
       )}
+      </div>
 
       <ConfirmRemoveFromGroupModal
         open={Boolean(removeGroupTarget)}

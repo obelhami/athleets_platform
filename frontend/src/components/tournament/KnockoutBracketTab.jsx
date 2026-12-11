@@ -11,7 +11,45 @@ import {
   getMatchDisplayStatus,
   getMatchStatusBadge,
 } from '../../utils/matchSchedule';
+import {
+  FinalTournamentPodium,
+  KnockoutClassificationsPanel,
+} from './KnockoutClassificationsPanel';
 import { TeamCrest } from './TournamentVisuals';
+
+function FinalTrophyIcon({ className = 'h-3.5 w-3.5' }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M8 21h8m-4-4v4m-5-16h10v4a5 5 0 01-10 0V5zm10 2h2a2 2 0 012 2v1a3 3 0 01-3 3h-1M7 7H5a2 2 0 00-2 2v1a3 3 0 003 3h1"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ThirdPlaceMedalIcon({ className = 'h-3.5 w-3.5' }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path d="M8.5 3h7l-2 6h-3l-2-6z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" />
+      <circle cx="12" cy="15" r="6" stroke="currentColor" strokeWidth="1.85" />
+      <text
+        x="12"
+        y="17.8"
+        textAnchor="middle"
+        fill="currentColor"
+        fontSize="7.5"
+        fontWeight="800"
+        fontFamily="ui-sans-serif, system-ui, sans-serif"
+      >
+        3
+      </text>
+    </svg>
+  );
+}
 
 /**
  * Renders a real persisted knockout match card (clickable -> Match Center).
@@ -46,11 +84,14 @@ function PersistedBracketMatchCard({
   const isDrawFinished = isFinished && !winnerId;
   const involvesMyTeam = Boolean(myTeamId && (homeId === myTeamId || awayId === myTeamId));
   const showLegTag = Number(bracketLegs) === 2 || Number(match.legNumber) > 1;
-  const isFinal = Boolean(roundMeta?.isFinal);
+  const isFinal = Boolean(roundMeta?.isFinal || match.stage === 'FINAL');
+  const isThirdPlace = Boolean(roundMeta?.isThirdPlace || match.stage === 'PLAYOFF');
 
-  const matchLabel = roundMeta?.code
-    ? `${roundMeta.code}${typeof match.bracketSlot === 'number' ? ` #${match.bracketSlot}` : ` #${indexInRound + 1}`}`
-    : `Match ${indexInRound + 1}`;
+  const matchLabel = isThirdPlace
+    ? '3RD PLACE MATCH'
+    : roundMeta?.code
+      ? `${roundMeta.code}${typeof match.bracketSlot === 'number' ? ` #${match.bracketSlot}` : ` #${indexInRound + 1}`}`
+      : `Match ${indexInRound + 1}`;
 
   return (
     <Link
@@ -61,37 +102,49 @@ function PersistedBracketMatchCard({
       data-projected="false"
       className={`group relative block w-full overflow-hidden rounded-2xl border bg-white text-left transition duration-200 hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-[#213448]/30 ${
         isFinal
-          ? 'border-[#213448]/35 shadow-md ring-1 ring-[#EAE0CF]/80'
-          : isLive
-            ? 'border-emerald-400 shadow-md ring-1 ring-emerald-200'
-            : involvesMyTeam
-              ? 'border-[#547792] shadow-sm ring-1 ring-[#94B4C1]/60'
-              : 'border-slate-200/90 shadow-2xs hover:border-[#94B4C1]'
+          ? 'border-[#d4af6a]/85 shadow-md ring-1 ring-[#f6dfa8]/55'
+          : isThirdPlace
+            ? 'border-[#c48f65]/85 shadow-md ring-1 ring-[#d9a679]/45'
+            : isLive
+              ? 'border-emerald-400 shadow-md ring-1 ring-emerald-200'
+              : involvesMyTeam
+                ? 'border-[#547792] shadow-sm ring-1 ring-[#94B4C1]/60'
+                : 'border-slate-200/90 shadow-2xs hover:border-[#94B4C1]'
       }`}
     >
       <div
-        className={`h-1 w-full ${
+        className={`h-1.5 w-full ${
           isLive
             ? 'bg-gradient-to-r from-emerald-400 via-emerald-500 to-emerald-400'
             : isFinal
-              ? 'bg-gradient-to-r from-[#213448] via-[#EAE0CF] to-[#213448]'
-              : isFinished
-                ? 'bg-gradient-to-r from-[#213448] to-[#547792]'
-                : 'bg-gradient-to-r from-[#94B4C1]/70 to-[#EAE0CF]'
+              ? 'bg-gradient-to-r from-[#b68d40] via-[#fff1cc] to-[#d4af6a]'
+              : isThirdPlace
+                ? 'bg-gradient-to-r from-[#8f5b34] via-[#d9a679] to-[#a66b3f]'
+                : isFinished
+                  ? 'bg-gradient-to-r from-[#213448] to-[#547792]'
+                  : 'bg-gradient-to-r from-[#94B4C1]/70 to-[#EAE0CF]'
         }`}
       />
 
       <div
         className={`flex items-center justify-between gap-2 border-b px-3 py-2 ${
           isFinal
-            ? 'border-[#213448]/15 bg-[#1a2c40] text-white'
-            : 'border-slate-100 bg-slate-50/80 text-[#213448]'
+            ? 'border-[#d4af6a]/30 bg-gradient-to-r from-[#182636] via-[#25384d] to-[#5a461c] text-white'
+            : isThirdPlace
+              ? 'border-[#c48f65]/30 bg-gradient-to-r from-[#5a3216] via-[#7c471e] to-[#a66b3f] text-white'
+              : 'border-slate-100 bg-slate-50/80 text-[#213448]'
         }`}
       >
         <div className="flex min-w-0 items-center gap-1.5">
+          {isFinal && <FinalTrophyIcon className="h-3.5 w-3.5 shrink-0 text-[#f6dfa8]" />}
+          {isThirdPlace && <ThirdPlaceMedalIcon className="h-3.5 w-3.5 shrink-0 text-[#f5e3d3]" />}
           <span
             className={`truncate text-[10px] font-extrabold uppercase tracking-wider ${
-              isFinal ? 'text-[#EAE0CF]' : 'text-[#547792]'
+              isFinal
+                ? 'text-[#f6dfa8]'
+                : isThirdPlace
+                  ? 'text-[#f5e3d3]'
+                  : 'text-[#547792]'
             }`}
           >
             {matchLabel}
@@ -99,7 +152,7 @@ function PersistedBracketMatchCard({
           {showLegTag && (
             <span
               className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider ${
-                isFinal
+                isFinal || isThirdPlace
                   ? 'bg-white/15 text-[#EAE0CF]'
                   : 'bg-[#EAE0CF]/70 text-[#213448]'
               }`}
@@ -111,7 +164,7 @@ function PersistedBracketMatchCard({
 
         <span
           className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
-            isFinal ? statusBadge.headerClasses : statusBadge.lightClasses
+            isFinal || isThirdPlace ? statusBadge.headerClasses : statusBadge.lightClasses
           }`}
         >
           {isLive && (
@@ -187,14 +240,22 @@ function PersistedBracketMatchCard({
                   </p>
                   {row.isWinner && (
                     <span
-                      title={isFinal ? 'Champion' : 'Winner'}
-                      className={`inline-flex shrink-0 items-center rounded px-1 py-0.5 text-[9px] font-extrabold uppercase tracking-wider ${
+                      title={
                         isFinal
-                          ? 'bg-[#213448] text-[#EAE0CF]'
-                          : 'bg-emerald-100 text-emerald-800'
+                          ? 'Champion'
+                          : isThirdPlace
+                            ? 'Third Place Winner'
+                            : 'Winner'
+                      }
+                      className={`inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider ${
+                        isFinal
+                          ? 'border border-[#d4af6a] bg-[#3a2d12] text-[#f6dfa8]'
+                          : isThirdPlace
+                            ? 'border border-[#d4a373] bg-[#f5e3d3] text-[#7c471e]'
+                            : 'bg-emerald-100 text-emerald-800'
                       }`}
                     >
-                      {isFinal ? 'Winner' : 'W'}
+                      {isFinal ? 'Winner' : isThirdPlace ? '3rd' : 'W'}
                     </span>
                   )}
                   {row.isMyTeam && (
@@ -245,12 +306,14 @@ function PersistedBracketMatchCard({
  * with ZERO fabricated scores, dates, or winners.
  */
 function ProjectedBracketMatchCard({ slot, roundMeta, myTeamId = '' }) {
-  const isFinal = Boolean(roundMeta?.isFinal);
+  const isFinal = Boolean(roundMeta?.isFinal || slot.stage === 'FINAL');
+  const isThirdPlace = Boolean(roundMeta?.isThirdPlace || slot.stage === 'PLAYOFF');
+  const isBye = Boolean(slot.isBye);
   const hasRealTeams = Boolean(slot.homeQualifier && slot.awayQualifier);
   const homeId = slot.homeQualifier?.teamId || '';
   const awayId = slot.awayQualifier?.teamId || '';
   const involvesMyTeam = Boolean(myTeamId && (homeId === myTeamId || awayId === myTeamId));
-  const matchLabel = `${roundMeta?.code || 'KO'} #${slot.bracketSlot}`;
+  const matchLabel = isThirdPlace ? '3RD PLACE MATCH' : `${roundMeta?.code || 'KO'} #${slot.bracketSlot}`;
 
   const rows = [
     {
@@ -272,51 +335,78 @@ function ProjectedBracketMatchCard({ slot, roundMeta, myTeamId = '' }) {
       data-testid={`knockout-projected-card-${slot.id}`}
       data-stage={slot.stage}
       data-projected="true"
+      data-bye={isBye ? 'true' : 'false'}
       className={`relative block w-full overflow-hidden rounded-2xl border bg-white text-left transition ${
         isFinal
-          ? 'border-[#213448]/35 shadow-md ring-1 ring-[#EAE0CF]/80'
-          : involvesMyTeam
-            ? 'border-[#547792] shadow-sm ring-1 ring-[#94B4C1]/60'
-            : hasRealTeams
-              ? 'border-slate-200/95 shadow-2xs'
-              : 'border-dashed border-[#94B4C1]/80 bg-slate-50/40 shadow-2xs'
+          ? 'border-[#d4af6a]/85 shadow-md ring-1 ring-[#f6dfa8]/55'
+          : isThirdPlace
+            ? 'border-[#c48f65]/85 shadow-md ring-1 ring-[#d9a679]/45'
+            : involvesMyTeam
+              ? 'border-[#547792] shadow-sm ring-1 ring-[#94B4C1]/60'
+              : hasRealTeams || isBye
+                ? 'border-slate-200/95 shadow-2xs'
+                : 'border-dashed border-[#94B4C1]/80 bg-slate-50/40 shadow-2xs'
       }`}
     >
       <div
-        className={`h-1 w-full ${
+        className={`h-1.5 w-full ${
           isFinal
-            ? 'bg-gradient-to-r from-[#213448] via-[#EAE0CF] to-[#213448]'
-            : hasRealTeams
-              ? 'bg-gradient-to-r from-[#213448] to-[#94B4C1]'
-              : 'bg-gradient-to-r from-[#94B4C1]/50 to-[#EAE0CF]/70'
+            ? 'bg-gradient-to-r from-[#b68d40] via-[#fff1cc] to-[#d4af6a]'
+            : isThirdPlace
+              ? 'bg-gradient-to-r from-[#8f5b34] via-[#d9a679] to-[#a66b3f]'
+              : isBye
+                ? 'bg-gradient-to-r from-emerald-500 to-[#94B4C1]'
+                : hasRealTeams
+                  ? 'bg-gradient-to-r from-[#213448] to-[#94B4C1]'
+                  : 'bg-gradient-to-r from-[#94B4C1]/50 to-[#EAE0CF]/70'
         }`}
       />
 
       <div
         className={`flex items-center justify-between gap-2 border-b px-3 py-2 ${
           isFinal
-            ? 'border-[#213448]/15 bg-[#1a2c40] text-white'
-            : 'border-slate-100 bg-slate-50/80 text-[#213448]'
+            ? 'border-[#d4af6a]/30 bg-gradient-to-r from-[#182636] via-[#25384d] to-[#5a461c] text-white'
+            : isThirdPlace
+              ? 'border-[#c48f65]/30 bg-gradient-to-r from-[#5a3216] via-[#7c471e] to-[#a66b3f] text-white'
+              : 'border-slate-100 bg-slate-50/80 text-[#213448]'
         }`}
       >
-        <span
-          className={`truncate text-[10px] font-extrabold uppercase tracking-wider ${
-            isFinal ? 'text-[#EAE0CF]' : 'text-[#547792]'
-          }`}
-        >
-          {matchLabel}
-        </span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          {isFinal && <FinalTrophyIcon className="h-3.5 w-3.5 shrink-0 text-[#f6dfa8]" />}
+          {isThirdPlace && <ThirdPlaceMedalIcon className="h-3.5 w-3.5 shrink-0 text-[#f5e3d3]" />}
+          <span
+            className={`truncate text-[10px] font-extrabold uppercase tracking-wider ${
+              isFinal
+                ? 'text-[#f6dfa8]'
+                : isThirdPlace
+                  ? 'text-[#f5e3d3]'
+                  : 'text-[#547792]'
+            }`}
+          >
+            {matchLabel}
+          </span>
+        </div>
 
         <span
           className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
-            isFinal
-              ? 'border-[#EAE0CF]/40 bg-white/10 text-[#EAE0CF]'
-              : hasRealTeams
-                ? 'border-[#94B4C1]/60 bg-[#EAE0CF]/55 text-[#213448]'
-                : 'border-slate-200 bg-white text-[#547792]'
+            isBye
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : isFinal
+                ? 'border-[#f6dfa8]/50 bg-[#3a2d12]/70 text-[#f6dfa8]'
+                : isThirdPlace
+                  ? 'border-[#f5e3d3]/50 bg-black/20 text-[#f5e3d3]'
+                  : hasRealTeams
+                    ? 'border-[#94B4C1]/60 bg-[#EAE0CF]/55 text-[#213448]'
+                    : 'border-slate-200 bg-white text-[#547792]'
           }`}
         >
-          {hasRealTeams ? 'Upcoming' : 'TBD'}
+          {isBye
+            ? 'BYE'
+            : isThirdPlace && hasRealTeams
+              ? 'Not Scheduled'
+              : hasRealTeams
+                ? 'Upcoming'
+                : 'TBD'}
         </span>
       </div>
 
@@ -387,10 +477,16 @@ function ProjectedBracketMatchCard({ slot, roundMeta, myTeamId = '' }) {
 
       <div className="flex items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/50 px-3 py-1.5 text-[10px] text-[#547792]">
         <span className="truncate font-medium">
-          {hasRealTeams ? 'Awaiting official fixture schedule' : 'Determined by previous round'}
+          {isBye
+            ? 'Top seed advances automatically'
+            : isThirdPlace && hasRealTeams
+              ? 'Official fixture not yet scheduled in Match Center'
+              : hasRealTeams
+                ? 'Awaiting official fixture schedule'
+                : 'Determined by previous round'}
         </span>
         <span className="shrink-0 font-bold uppercase tracking-wider text-[#547792]">
-          {hasRealTeams ? 'Qualified' : 'Bracket'}
+          {isBye ? 'Advances' : isThirdPlace ? 'Bronze Tie' : hasRealTeams ? 'Qualified' : 'Bracket'}
         </span>
       </div>
     </div>
@@ -474,6 +570,7 @@ export function KnockoutBracketTab({
   loadingGroups = false,
   myTeamId = '',
   isOrganizer = false,
+  syncingKnockoutFixtures = false,
   onGoToManagement,
   onGoToGroups,
   onOpenFullKnockout,
@@ -484,13 +581,27 @@ export function KnockoutBracketTab({
     [tournament, groups, teams, matches]
   );
 
-  const { mode, persisted, groupStage, qualificationConfig, projected } = knockoutState;
-  const activeRounds =
-    mode === 'PERSISTED'
-      ? persisted.populatedRounds
-      : mode === 'CALCULATED_FROM_GROUPS'
-        ? projected.rounds
-        : [];
+  const {
+    mode,
+    persisted,
+    groupStage,
+    qualificationConfig,
+    projected,
+    unifiedRounds,
+    thirdPlace,
+    awaitingSemiFinals,
+    hasUnpersistableRounds,
+  } = knockoutState;
+  const activeRounds = unifiedRounds || [];
+  const mobileRounds = useMemo(
+    () => [
+      ...activeRounds,
+      ...(thirdPlace?.hasMatch
+        ? [{ ...thirdPlace, isProjectedRound: thirdPlace.isProjected }]
+        : []),
+    ],
+    [activeRounds, thirdPlace]
+  );
 
   // Mobile round switcher state
   const [selectedMobileRound, setSelectedMobileRound] = useState('ALL');
@@ -500,27 +611,27 @@ export function KnockoutBracketTab({
   }, [tournament?.id]);
 
   useEffect(() => {
-    if (activeRounds.length === 0) {
+    if (mobileRounds.length === 0) {
       setSelectedMobileRound('ALL');
       return;
     }
     const stillValid =
       selectedMobileRound === 'ALL' ||
-      activeRounds.some((r) => r.stage === selectedMobileRound);
+      mobileRounds.some((r) => r.stage === selectedMobileRound);
     if (!stillValid) {
-      const liveRound = activeRounds.find((r) => r.hasLive);
+      const liveRound = mobileRounds.find((r) => r.hasLive);
       setSelectedMobileRound(liveRound ? liveRound.stage : 'ALL');
     }
-  }, [activeRounds, selectedMobileRound]);
+  }, [mobileRounds, selectedMobileRound]);
 
   const visibleMobileRounds =
     selectedMobileRound === 'ALL'
-      ? activeRounds
-      : activeRounds.filter((r) => r.stage === selectedMobileRound);
+      ? mobileRounds
+      : mobileRounds.filter((r) => r.stage === selectedMobileRound);
 
   const isCalculatedMode = mode === 'CALCULATED_FROM_GROUPS';
-  const isPersistedMode = mode === 'PERSISTED';
-  const hasBracketToRender = activeRounds.length > 0 || (isPersistedMode && persisted.playoffMatches.length > 0);
+  const isPersistedMode = mode === 'PERSISTED' || mode === 'HYBRID';
+  const hasBracketToRender = activeRounds.length > 0 || Boolean(thirdPlace?.hasMatch);
 
   return (
     <div
@@ -638,64 +749,13 @@ export function KnockoutBracketTab({
         </div>
       </section>
 
-      {/* Champion Spotlight Banner (ONLY when real FINISHED FINAL has a confirmed winner) */}
-      {isPersistedMode && persisted.championSummary && (
-        <section
-          data-testid="knockout-champion-banner"
-          className="relative overflow-hidden rounded-2xl border border-[#EAE0CF] bg-gradient-to-r from-[#1a2c40] via-[#213448] to-[#1a2c40] p-5 text-white shadow-lg sm:p-6"
-        >
-          <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-            <div className="flex min-w-0 items-center gap-4">
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#EAE0CF]/50 bg-[#EAE0CF]/15 text-[#EAE0CF] shadow-inner">
-                <svg
-                  className="h-8 w-8"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M8 21h8m-4-4v4m-5-16h10v4a5 5 0 01-10 0V5zm10 2h2a2 2 0 012 2v1a3 3 0 01-3 3h-1M7 7H5a2 2 0 00-2 2v1a3 3 0 003 3h1"
-                  />
-                </svg>
-              </div>
-              <div className="min-w-0">
-                <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#EAE0CF]">
-                  Tournament Champion
-                </p>
-                <div className="mt-1 flex items-center gap-2.5">
-                  <TeamCrest
-                    name={persisted.championSummary.team.name}
-                    logoUrl={persisted.championSummary.team.logoUrl}
-                    size="sm"
-                  />
-                  <h4 className="truncate text-xl font-black tracking-tight text-white sm:text-2xl">
-                    {persisted.championSummary.team.name}
-                  </h4>
-                </div>
-                <p className="mt-1 text-xs text-[#94B4C1]">
-                  Final winner vs {persisted.championSummary.opponentName}
-                  {persisted.championSummary.scoreText
-                    ? ` (${persisted.championSummary.scoreText})`
-                    : ''}
-                </p>
-              </div>
-            </div>
-
-            <Link
-              to={`/dashboard/matches/${persisted.championSummary.match.id}`}
-              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl bg-[#EAE0CF] px-4 py-2 text-xs font-extrabold text-[#213448] transition hover:bg-white"
-            >
-              View Final Report &rarr;
-            </Link>
-          </div>
-        </section>
+      {/* Official Final Tournament Top 3 Podium (Champion, Runner-up, Official 3rd Place) */}
+      {isPersistedMode && (
+        <FinalTournamentPodium tournament={tournament} persisted={persisted} />
       )}
 
-      {/* Qualified Teams Strip (shown automatically when bracket is calculated from completed Group Stage) */}
-      {isCalculatedMode && projected.qualifiedTeams.length > 0 && (
+      {/* Qualified Teams Strip (shown whenever Group Stage is completed and qualifiers are resolved) */}
+      {projected.qualifiedTeams.length > 0 && (
         <section
           data-testid="knockout-qualified-teams"
           className="rounded-2xl border border-[#94B4C1]/60 bg-white p-4 shadow-2xs sm:p-5"
@@ -904,7 +964,18 @@ export function KnockoutBracketTab({
       ) : (
         /* Connected Knockout Bracket (Real Backend Matches OR Auto-Calculated from Final Group Standings) */
         <section className="space-y-4">
-          {isCalculatedMode && (
+          {syncingKnockoutFixtures && (
+            <div
+              role="status"
+              data-testid="knockout-syncing-banner"
+              className="flex items-center gap-2.5 rounded-xl border border-[#94B4C1] bg-[#EAE0CF]/45 px-4 py-2.5 text-xs font-bold text-[#213448]"
+            >
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#547792] border-t-[#213448]" />
+              Creating official knockout fixtures in Match Center...
+            </div>
+          )}
+
+          {isCalculatedMode && !syncingKnockoutFixtures && (
             <div
               data-testid="knockout-projected-notice"
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#94B4C1]/60 bg-[#EAE0CF]/35 px-4 py-2.5 text-xs text-[#213448]"
@@ -918,7 +989,28 @@ export function KnockoutBracketTab({
             </div>
           )}
 
-          {activeRounds.length > 0 && (
+          {hasUnpersistableRounds && (
+            <div
+              data-testid="knockout-r32-limitation-notice"
+              className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-2.5 text-xs font-medium text-amber-950"
+            >
+              <strong>Note:</strong> Round of 32 is displayed from final group standings in the
+              frontend bracket. Existing backend match stages persist Round of 16, Quarter-finals,
+              Semi-finals, and Final fixtures.
+            </div>
+          )}
+
+          {awaitingSemiFinals && (
+            <div
+              data-testid="awaiting-semifinals-notice"
+              className="rounded-xl border border-[#94B4C1]/60 bg-slate-50 px-4 py-2.5 text-xs font-medium text-[#213448]"
+            >
+              <span className="font-extrabold">Semi-finals In Progress:</span> The Final and
+              Third-Place Match appear automatically once both Semi-finals finish.
+            </div>
+          )}
+
+          {mobileRounds.length > 0 && (
             <>
               {/* Mobile & Tablet Round Switcher (<lg) */}
               <div className="space-y-4 lg:hidden" data-testid="knockout-mobile-view">
@@ -927,7 +1019,7 @@ export function KnockoutBracketTab({
                   aria-label="Knockout rounds"
                   className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-2xs [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 >
-                  {activeRounds.length > 1 && (
+                  {mobileRounds.length > 1 && (
                     <button
                       type="button"
                       role="tab"
@@ -947,12 +1039,12 @@ export function KnockoutBracketTab({
                             : 'bg-slate-100 text-[#213448]'
                         }`}
                       >
-                        {activeRounds.reduce((acc, r) => acc + r.matches.length, 0)}
+                        {mobileRounds.reduce((acc, r) => acc + r.matches.length, 0)}
                       </span>
                     </button>
                   )}
 
-                  {activeRounds.map((round) => {
+                  {mobileRounds.map((round) => {
                     const active = selectedMobileRound === round.stage;
                     return (
                       <button
@@ -994,10 +1086,30 @@ export function KnockoutBracketTab({
                       className="space-y-3"
                     >
                       <div
-                        className={`flex items-center justify-between gap-2 rounded-xl bg-gradient-to-r px-3.5 py-2.5 text-white shadow-2xs ${round.accent}`}
+                        className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-white shadow-2xs ${
+                          round.isFinal
+                            ? 'bg-gradient-to-r from-[#182636] via-[#2b3f54] to-[#6a5221]'
+                            : round.isThirdPlace
+                              ? 'bg-gradient-to-r from-[#5a3216] via-[#7c471e] to-[#a66b3f]'
+                              : `bg-gradient-to-r ${round.accent}`
+                        }`}
                       >
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-extrabold uppercase tracking-wider text-[#EAE0CF]">
+                          {round.isFinal && (
+                            <FinalTrophyIcon className="h-3.5 w-3.5 shrink-0 text-[#f6dfa8]" />
+                          )}
+                          {round.isThirdPlace && (
+                            <ThirdPlaceMedalIcon className="h-3.5 w-3.5 shrink-0 text-[#f5e3d3]" />
+                          )}
+                          <span
+                            className={`text-xs font-extrabold uppercase tracking-wider ${
+                              round.isFinal
+                                ? 'text-[#f6dfa8]'
+                                : round.isThirdPlace
+                                  ? 'text-[#f5e3d3]'
+                                  : 'text-[#EAE0CF]'
+                            }`}
+                          >
                             {round.label}
                           </span>
                           {round.hasLive && (
@@ -1038,7 +1150,8 @@ export function KnockoutBracketTab({
                 </div>
               </div>
 
-              {/* Desktop Horizontal Connected Bracket (lg+) */}
+              {/* Desktop Horizontal Connected Bracket (lg+) — Stage Order: 1. R16 -> 2. QF -> 3. SF -> 4. Final */}
+              {activeRounds.length > 0 && (
               <div
                 data-testid="knockout-desktop-bracket"
                 className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-gradient-to-b from-slate-50/90 to-white p-4 shadow-2xs lg:block xl:p-5"
@@ -1053,25 +1166,21 @@ export function KnockoutBracketTab({
                           className="flex min-w-[232px] flex-1 flex-col xl:min-w-[252px]"
                         >
                           <div
-                            className={`mb-4 flex items-center justify-between gap-2 rounded-xl bg-gradient-to-r px-3.5 py-2.5 text-white shadow-sm ${round.accent}`}
+                            className={`mb-4 flex items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-white shadow-sm ${
+                              round.isFinal
+                                ? 'border border-[#d4af6a]/45 bg-gradient-to-r from-[#182636] via-[#2b3f54] to-[#6a5221]'
+                                : `bg-gradient-to-r ${round.accent}`
+                            }`}
                           >
                             <div className="flex min-w-0 items-center gap-2">
                               {round.isFinal && (
-                                <svg
-                                  className="h-3.5 w-3.5 shrink-0 text-[#EAE0CF]"
-                                  viewBox="0 0 24 24"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="2"
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    d="M8 21h8m-4-4v4m-5-16h10v4a5 5 0 01-10 0V5z"
-                                  />
-                                </svg>
+                                <FinalTrophyIcon className="h-3.5 w-3.5 shrink-0 text-[#f6dfa8]" />
                               )}
-                              <span className="truncate text-xs font-extrabold uppercase tracking-wider text-[#EAE0CF]">
+                              <span
+                                className={`truncate text-xs font-extrabold uppercase tracking-wider ${
+                                  round.isFinal ? 'text-[#f6dfa8]' : 'text-[#EAE0CF]'
+                                }`}
+                              >
                                 {round.label}
                               </span>
                             </div>
@@ -1116,36 +1225,72 @@ export function KnockoutBracketTab({
                   })}
                 </div>
               </div>
+              )}
             </>
           )}
 
-          {/* Optional Playoff / Classification Matches (only when real PLAYOFF matches exist) */}
-          {isPersistedMode && persisted.playoffMatches.length > 0 && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#547792]">
-                    Additional Knockout Tie
+          {/* Stage 5: Third-Place Match (Appears after Final ONLY when both Semi-finals finish or persisted PLAYOFF exists) */}
+          {thirdPlace?.hasMatch && (
+            <section
+              data-testid="third-place-match-section"
+              className="hidden overflow-hidden rounded-2xl border border-[#c48f65]/70 bg-gradient-to-b from-[#fdf8f4] to-white shadow-sm lg:block"
+            >
+              <div className="h-1.5 w-full bg-gradient-to-r from-[#8f5b34] via-[#d9a679] to-[#a66b3f]" />
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#c48f65]/25 bg-gradient-to-r from-[#5a3216] via-[#7c471e] to-[#a66b3f] px-5 py-3 text-white">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#f5e3d3]/40 bg-black/20 text-[#f5e3d3]">
+                    <ThirdPlaceMedalIcon className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#f5e3d3]">
+                      Bronze Medal Match · Semi-final Losers
+                    </p>
+                    <h4 className="text-sm font-extrabold tracking-tight text-white">
+                      Third-Place Match ({thirdPlace.matches.length})
+                    </h4>
+                  </div>
+                </div>
+                <span className="rounded-full border border-[#f5e3d3]/40 bg-black/20 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#f5e3d3]">
+                  {thirdPlace.isProjected
+                    ? 'Awaiting Match Center Fixture'
+                    : `${thirdPlace.finishedCount}/${thirdPlace.matches.length} Finished`}
+                </span>
+              </div>
+
+              <div className="p-5">
+                {thirdPlace.isProjected && (
+                  <p className="mb-3 rounded-xl border border-[#c48f65]/40 bg-[#f5e3d3]/40 px-3.5 py-2 text-xs font-medium text-[#6f3e19]">
+                    Both Semi-finals are complete. The official Third-Place Match fixture is not yet
+                    persisted in Match Center.
                   </p>
-                  <h4 className="text-sm font-extrabold text-[#213448]">
-                    Play-off Matches ({persisted.playoffMatches.length})
-                  </h4>
+                )}
+                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {thirdPlace.matches.map((match, idx) =>
+                    match.isProjected ? (
+                      <ProjectedBracketMatchCard
+                        key={match.id}
+                        slot={match}
+                        roundMeta={thirdPlace}
+                        myTeamId={myTeamId}
+                      />
+                    ) : (
+                      <PersistedBracketMatchCard
+                        key={match.id}
+                        match={match}
+                        roundMeta={thirdPlace}
+                        indexInRound={idx}
+                        bracketLegs={tournament?.bracketLegs}
+                        myTeamId={myTeamId}
+                      />
+                    )
+                  )}
                 </div>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {persisted.playoffMatches.map((match, idx) => (
-                  <PersistedBracketMatchCard
-                    key={match.id}
-                    match={match}
-                    roundMeta={{ code: 'PO', label: 'Play-off' }}
-                    indexInRound={idx}
-                    bracketLegs={tournament?.bracketLegs}
-                    myTeamId={myTeamId}
-                  />
-                ))}
-              </div>
-            </div>
+            </section>
           )}
+
+          {/* Round-by-Round Knockout Classification & Match Results Table */}
+          {isPersistedMode && <KnockoutClassificationsPanel persisted={persisted} />}
         </section>
       )}
 

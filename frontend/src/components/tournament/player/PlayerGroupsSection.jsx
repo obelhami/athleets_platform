@@ -1,3 +1,4 @@
+import { GroupStandingsSection } from '../GroupStandingsSection';
 import { LeagueStandingsCard } from '../LeagueStandingsCard';
 import { PlayerAvatar, TeamCrest } from '../TournamentVisuals';
 
@@ -183,6 +184,7 @@ export function PlayerGroupsSection({
           onRetry={onRetry}
           myTeamId={myTeamId}
           onSelectTeam={onInspectTeam}
+          highlightTopThree
         />
       </div>
     );
@@ -398,6 +400,21 @@ export function PlayerGroupsSection({
             );
           })}
         </div>
+      )}
+      {/* Per-Group Top 3 Podiums, Complete Standings & Group Match Classification Tables */}
+      {groups.length > 0 && (
+        <GroupStandingsSection
+          tournament={tournament}
+          theme={theme}
+          groups={groups}
+          teams={teams}
+          matches={matches}
+          myTeamId={myTeamId}
+          loadingGroups={loading}
+          groupsError={error}
+          onRetryGroups={onRetry}
+          onSelectTeam={onInspectTeam}
+        />
       )}
     </div>
   );

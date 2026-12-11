@@ -8,11 +8,20 @@ import { getMatchDisplayStatus } from './matchSchedule.js';
 
 export const KNOCKOUT_ROUNDS = [
   {
+    stage: 'ROUND_OF_32',
+    label: 'Round of 32',
+    shortLabel: 'Round of 32',
+    code: 'R32',
+    accent: 'from-[#213448] to-[#547792]',
+    persistable: false, // Backend Prisma MatchStage enum does not include ROUND_OF_32
+  },
+  {
     stage: 'ROUND_OF_16',
     label: 'Round of 16',
     shortLabel: 'Round of 16',
     code: 'R16',
     accent: 'from-[#213448] to-[#547792]',
+    persistable: true,
   },
   {
     stage: 'QUARTER_FINAL',
@@ -20,6 +29,7 @@ export const KNOCKOUT_ROUNDS = [
     shortLabel: 'Quarter-finals',
     code: 'QF',
     accent: 'from-[#213448] to-[#547792]',
+    persistable: true,
   },
   {
     stage: 'SEMI_FINAL',
@@ -27,6 +37,7 @@ export const KNOCKOUT_ROUNDS = [
     shortLabel: 'Semi-finals',
     code: 'SF',
     accent: 'from-[#1a2c40] to-[#547792]',
+    persistable: true,
   },
   {
     stage: 'FINAL',
@@ -35,18 +46,33 @@ export const KNOCKOUT_ROUNDS = [
     code: 'FINAL',
     accent: 'from-[#152436] via-[#213448] to-[#547792]',
     isFinal: true,
+    persistable: true,
   },
 ];
 
+export const THIRD_PLACE_META = {
+  stage: 'PLAYOFF',
+  label: 'Third-Place Match',
+  shortLabel: 'Third Place',
+  code: '3RD',
+  accent: 'from-[#6f3e19] via-[#8f5b34] to-[#b57a4c]',
+  isThirdPlace: true,
+  persistable: true,
+};
+
 export const KNOCKOUT_STAGE_SET = new Set(KNOCKOUT_ROUNDS.map((r) => r.stage));
+export const PERSISTABLE_KNOCKOUT_STAGE_SET = new Set(
+  KNOCKOUT_ROUNDS.filter((r) => r.persistable).map((r) => r.stage)
+);
 
 const ROUND_META_BY_STAGE = Object.fromEntries(KNOCKOUT_ROUNDS.map((r) => [r.stage, r]));
 
-const STAGES_BY_TEAM_COUNT = {
+const STAGES_BY_BRACKET_SIZE = {
   2: ['FINAL'],
   4: ['SEMI_FINAL', 'FINAL'],
   8: ['QUARTER_FINAL', 'SEMI_FINAL', 'FINAL'],
   16: ['ROUND_OF_16', 'QUARTER_FINAL', 'SEMI_FINAL', 'FINAL'],
+  32: ['ROUND_OF_32', 'ROUND_OF_16', 'QUARTER_FINAL', 'SEMI_FINAL', 'FINAL'],
 };
 
 export function formatOrdinalRank(rank) {
@@ -55,6 +81,17 @@ export function formatOrdinalRank(rank) {
   if (n === 2) return '2nd';
   if (n === 3) return '3rd';
   return `${n}th`;
+}
+
+export function getKnockoutStageLabel(stage) {
+  if (ROUND_META_BY_STAGE[stage]) return ROUND_META_BY_STAGE[stage].label;
+  if (stage === 'PLAYOFF') return 'Third-Place Match';
+  return (stage || 'Knockout').replace(/_/g, ' ');
+}
+
+export function makeTeamPairKey(teamAId, teamBId) {
+  if (!teamAId || !teamBId) return '';
+  return [teamAId, teamBId].sort().join('::');
 }
 
 export function sortKnockoutMatches(matchList = []) {
@@ -117,6 +154,30 @@ export function resolveMatchWinnerTeam(match) {
   return null;
 }
 
+export function resolveMatchLoserTeam(match) {
+  const winnerId = resolveMatchWinnerId(match);
+  if (!winnerId) return null;
+  if (match.homeTeam?.id === winnerId || match.homeTeamId === winnerId) {
+    const loserId = match.awayTeam?.id || match.awayTeamId;
+    if (!loserId) return null;
+    return {
+      id: loserId,
+      name: match.awayTeam?.name || 'Away Club',
+      logoUrl: match.awayTeam?.logoUrl || null,
+    };
+  }
+  if (match.awayTeam?.id === winnerId || match.awayTeamId === winnerId) {
+    const loserId = match.homeTeam?.id || match.homeTeamId;
+    if (!loserId) return null;
+    return {
+      id: loserId,
+      name: match.homeTeam?.name || 'Home Club',
+      logoUrl: match.homeTeam?.logoUrl || null,
+    };
+  }
+  return null;
+}
+
 /**
  * Resolves persisted backend knockout matches grouped by stage.
  */
@@ -147,7 +208,7 @@ export function extractPersistedKnockoutData(matches = []) {
   const playoffMatches = sortKnockoutMatches(byStage.get('PLAYOFF') || []);
   const allKnockoutMatches = [...rounds.flatMap((r) => r.matches), ...playoffMatches];
 
-  // Champion ONLY when a real FINISHED FINAL match has a decided winner
+  // Champion ONLY when a real FINISHED FINAL match has a confirmed winner
   const finalRound = rounds.find((r) => r.stage === 'FINAL');
   let championSummary = null;
   if (finalRound && finalRound.matches.length > 0) {
@@ -191,6 +252,7 @@ export function extractPersistedKnockoutData(matches = []) {
 
   return {
     hasPersistedKnockout: rounds.length > 0 || playoffMatches.length > 0,
+    byStage,
     populatedRounds: rounds,
     playoffMatches,
     knockoutMatches: allKnockoutMatches,
@@ -215,7 +277,6 @@ export function evaluateGroupStage(tournament, groups = [], teams = [], matches 
   );
   const safeMatches = Array.isArray(matches) ? matches : [];
 
-  // All non-cancelled GROUP-stage matches across the tournament (ignore knockout stages)
   const activeGroupStageMatches = safeMatches.filter(
     (m) => m && m.stage === 'GROUP' && m.status !== 'CANCELLED'
   );
@@ -239,7 +300,6 @@ export function evaluateGroupStage(tournament, groups = [], teams = [], matches 
       includeMatchTeamsAsFallback: false,
     });
 
-    // Minimum required round-robin fixtures (single leg: n*(n-1)/2)
     const minRequiredMatches =
       groupTeams.length >= 2 ? (groupTeams.length * (groupTeams.length - 1)) / 2 : 0;
 
@@ -271,7 +331,6 @@ export function evaluateGroupStage(tournament, groups = [], teams = [], matches 
     };
   });
 
-  // Also ensure no orphaned GROUP-stage match is still LIVE or SCHEDULED
   const anyUnfinishedGroupStageMatch = activeGroupStageMatches.some(
     (m) => !isCompletedScoredMatch(m)
   );
@@ -368,8 +427,7 @@ export function resolveQualificationConfig(tournament, groupBreakdowns = []) {
     };
   }
 
-  // Secondary unambiguous case: organizer entered total qualifiers evenly divisible by group count
-  // (e.g., 4 groups of 4 with qualifiersCount = 8 -> 2 per group; or 2 groups of 2 with qualifiersCount = 2 -> 1 per group)
+  // Unambiguous total-qualifiers case evenly divisible by group count
   const groupCount = groupBreakdowns.length;
   if (parsed % groupCount === 0) {
     const derivedPerGroup = parsed / groupCount;
@@ -395,14 +453,32 @@ export function resolveQualificationConfig(tournament, groupBreakdowns = []) {
   };
 }
 
+function nextPowerOfTwo(n) {
+  if (n <= 2) return 2;
+  if (n <= 4) return 4;
+  if (n <= 8) return 8;
+  if (n <= 16) return 16;
+  if (n <= 32) return 32;
+  return null;
+}
+
 /**
  * Deterministic cross-group pairing for the initial knockout round.
- * - Uses official FIFA World Cup / UEFA cross-group pairing for standard K=2 with even group counts
- *   (A1 vs B2, C1 vs D2 in top half; B1 vs A2, D1 vs C2 in bottom half — keeping groupmates apart
- *   until the Final).
- * - Guarantees zero duplicate teams, zero fictional teams, and avoids same-group pairings whenever G > 1.
+ *
+ * - For 4 groups × 2 qualifiers (8 teams):
+ *   QF1: Group A 1st vs Group B 2nd
+ *   QF2: Group B 1st vs Group A 2nd
+ *   QF3: Group C 1st vs Group D 2nd
+ *   QF4: Group D 1st vs Group C 2nd
+ * - For 2 groups × 2 qualifiers (4 teams):
+ *   SF1: Group A 1st vs Group B 2nd
+ *   SF2: Group B 1st vs Group A 2nd
+ * - For 8 groups × 2 qualifiers (16 teams) & 16 groups × 2 (32 teams):
+ *   Adjacent-group cross pairings (A1 vs B2, B1 vs A2, C1 vs D2, D1 vs C2, ...).
+ * - For non-power-of-2 qualified counts (e.g., 6 or 12):
+ *   Calculates legitimate BYEs for top-ranked seeds so zero fictional teams are created.
  */
-function buildInitialCrossGroupPairings(groupBreakdowns, qualifiersPerGroup) {
+function buildInitialRoundSlots(groupBreakdowns, qualifiersPerGroup) {
   const G = groupBreakdowns.length;
   const qualifiedByGroup = groupBreakdowns.map((gb, groupIdx) =>
     gb.rows.slice(0, qualifiersPerGroup).map((row, rankIdx) => ({
@@ -431,58 +507,61 @@ function buildInitialCrossGroupPairings(groupBreakdowns, qualifiersPerGroup) {
     }
   }
 
-  const totalQualified = flatQualified.length;
-  if (totalQualified < 2 || totalQualified % 2 !== 0) {
-    return { qualifiedTeams: flatQualified, pairings: [] };
+  const N = flatQualified.length;
+  const bracketSize = nextPowerOfTwo(N);
+  if (N < 2 || !bracketSize) {
+    return { qualifiedTeams: flatQualified, bracketSize: 0, slots: [] };
   }
 
-  // Case 1: Classic FIFA World Cup pairing (2 per group across even number of groups: 2, 4, 8 -> 4, 8, 16 teams)
-  if (qualifiersPerGroup === 2 && G >= 2 && G % 2 === 0 && totalQualified === G * 2) {
-    const topHalf = [];
-    const bottomHalf = [];
+  const byeCount = bracketSize - N;
+
+  // Exact power-of-2 with K = 2 and even number of groups (2, 4, 8, 16 groups -> 4, 8, 16, 32 teams)
+  if (byeCount === 0 && qualifiersPerGroup === 2 && G >= 2 && G % 2 === 0 && N === G * 2) {
+    const slots = [];
     for (let i = 0; i < G; i += 2) {
       const grpA = qualifiedByGroup[i];
       const grpB = qualifiedByGroup[i + 1];
-      topHalf.push({ home: grpA[0], away: grpB[1] });
-      bottomHalf.push({ home: grpB[0], away: grpA[1] });
+      slots.push({ home: grpA[0], away: grpB[1], isBye: false });
+      slots.push({ home: grpB[0], away: grpA[1], isBye: false });
     }
-    return {
-      qualifiedTeams: flatQualified,
-      pairings: [...topHalf, ...bottomHalf],
-    };
+    return { qualifiedTeams: flatQualified, bracketSize, slots };
   }
 
-  // Case 2: 1 qualifier per group (every qualifier is already from a distinct group)
-  if (qualifiersPerGroup === 1 && totalQualified === G) {
-    const pairings = [];
+  // Exact power-of-2 with K = 1 (every team from a distinct group)
+  if (byeCount === 0 && qualifiersPerGroup === 1 && N === G) {
+    const slots = [];
     for (let i = 0; i < G; i += 2) {
-      pairings.push({
+      slots.push({
         home: qualifiedByGroup[i][0],
         away: qualifiedByGroup[i + 1][0],
+        isBye: false,
       });
     }
-    return { qualifiedTeams: flatQualified, pairings };
+    return { qualifiedTeams: flatQualified, bracketSize, slots };
   }
 
-  // Case 3: General deterministic cross-group seeding (e.g., 4 per group, or odd group count)
-  // Order by groupRank ascending, then groupIndex ascending
-  const orderedByRank = [...flatQualified].sort((a, b) => {
+  // General deterministic cross-group seeding (supports 4x4=16, 8x4=32, and non-power-of-2 with BYEs)
+  const seeded = [...flatQualified].sort((a, b) => {
     if (a.groupRank !== b.groupRank) return a.groupRank - b.groupRank;
-    return a.groupIndex - b.groupIndex;
+    if (b.points !== a.points) return b.points - a.points;
+    if (b.goalDifference !== a.goalDifference) return b.goalDifference - a.goalDifference;
+    if (b.goalsFor !== a.goalsFor) return b.goalsFor - a.goalsFor;
+    return (a.team?.name || '').localeCompare(b.team?.name || '');
   });
 
-  const half = totalQualified / 2;
-  const highSeeds = orderedByRank.slice(0, half);
-  const lowSeeds = orderedByRank.slice(half).reverse();
+  const byeTeams = seeded.slice(0, byeCount);
+  const playingTeams = seeded.slice(byeCount);
+  const halfPlay = playingTeams.length / 2;
+  const highSeeds = playingTeams.slice(0, halfPlay);
+  const lowSeeds = playingTeams.slice(halfPlay).reverse();
 
-  // If any index pairs same-group teams and G > 1, rotate lowSeeds deterministically to eliminate clashes
   let bestLowSeeds = lowSeeds;
-  if (G > 1) {
+  if (G > 1 && halfPlay > 1) {
     let minClashes = Infinity;
-    for (let shift = 0; shift < half; shift += 1) {
-      const rotated = lowSeeds.map((_, idx) => lowSeeds[(idx + shift) % half]);
+    for (let shift = 0; shift < halfPlay; shift += 1) {
+      const rotated = lowSeeds.map((_, idx) => lowSeeds[(idx + shift) % halfPlay]);
       let clashes = 0;
-      for (let i = 0; i < half; i += 1) {
+      for (let i = 0; i < halfPlay; i += 1) {
         if (highSeeds[i].groupId === rotated[i].groupId) clashes += 1;
       }
       if (clashes < minClashes) {
@@ -493,141 +572,505 @@ function buildInitialCrossGroupPairings(groupBreakdowns, qualifiersPerGroup) {
     }
   }
 
-  const pairings = highSeeds.map((home, idx) => ({
-    home,
-    away: bestLowSeeds[idx],
-  }));
+  const slots = [];
+  for (const byeTeam of byeTeams) {
+    slots.push({ home: byeTeam, away: null, isBye: true });
+  }
+  for (let i = 0; i < halfPlay; i += 1) {
+    slots.push({ home: highSeeds[i], away: bestLowSeeds[i], isBye: false });
+  }
 
-  return { qualifiedTeams: flatQualified, pairings };
+  return { qualifiedTeams: flatQualified, bracketSize, slots };
 }
 
-/**
- * Builds a complete, deterministic frontend-only knockout bracket projection from
- * completed group standings. Never invents scores, match dates, results, or winners.
- */
-export function buildProjectedKnockoutBracket(groupStage, qualificationConfig) {
-  if (!groupStage?.isCompleted || !qualificationConfig?.valid) {
-    return {
-      ready: false,
-      qualifiedTeams: [],
-      rounds: [],
-      unsupportedSizeReason: '',
-    };
+function qualifierFromTeam(teamObj, qualifierByTeamId) {
+  if (!teamObj?.id) return null;
+  if (qualifierByTeamId.has(teamObj.id)) {
+    return qualifierByTeamId.get(teamObj.id);
   }
-
-  const { qualifiedTeams, pairings } = buildInitialCrossGroupPairings(
-    groupStage.groupBreakdowns,
-    qualificationConfig.perGroup
-  );
-
-  const stageList = STAGES_BY_TEAM_COUNT[qualifiedTeams.length] || null;
-  if (!stageList || pairings.length * 2 !== qualifiedTeams.length) {
-    return {
-      ready: false,
-      qualifiedTeams,
-      rounds: [],
-      unsupportedSizeReason: `Standard knockout brackets support 2, 4, 8, or 16 qualified teams. Current completed standings produced ${qualifiedTeams.length} qualified clubs.`,
-    };
-  }
-
-  const rounds = [];
-  let prevRoundMeta = null;
-  let prevSlotCount = pairings.length;
-
-  stageList.forEach((stage, roundIdx) => {
-    const meta = ROUND_META_BY_STAGE[stage];
-    const isFirstRound = roundIdx === 0;
-    const slotCount = isFirstRound ? pairings.length : Math.max(1, prevSlotCount / 2);
-
-    const slots = Array.from({ length: slotCount }).map((_, idx) => {
-      const slotNumber = idx + 1;
-      if (isFirstRound) {
-        const pair = pairings[idx];
-        return {
-          id: `projected-${stage}-${slotNumber}`,
-          stage,
-          bracketSlot: slotNumber,
-          isProjected: true,
-          homeQualifier: pair.home,
-          awayQualifier: pair.away,
-          homeTeam: pair.home.team,
-          awayTeam: pair.away.team,
-          homePlaceholder: null,
-          awayPlaceholder: null,
-        };
-      }
-
-      const feedA = idx * 2 + 1;
-      const feedB = idx * 2 + 2;
-      const feedLabel = prevRoundMeta?.code || 'Match';
-      return {
-        id: `projected-${stage}-${slotNumber}`,
-        stage,
-        bracketSlot: slotNumber,
-        isProjected: true,
-        homeQualifier: null,
-        awayQualifier: null,
-        homeTeam: null,
-        awayTeam: null,
-        homePlaceholder: `Winner ${feedLabel} #${feedA}`,
-        awayPlaceholder: `Winner ${feedLabel} #${feedB}`,
-      };
-    });
-
-    rounds.push({
-      ...meta,
-      isProjectedRound: true,
-      matches: slots,
-      hasLive: false,
-      finishedCount: 0,
-    });
-
-    prevRoundMeta = meta;
-    prevSlotCount = slotCount;
-  });
-
   return {
-    ready: true,
-    qualifiedTeams,
-    rounds,
-    unsupportedSizeReason: '',
+    teamId: teamObj.id,
+    team: { id: teamObj.id, name: teamObj.name || 'Club', logoUrl: teamObj.logoUrl || null },
+    groupName: null,
+    groupRank: null,
+    seedLabel: 'Advancing Club',
   };
 }
 
 /**
- * Single authoritative entry point used across Overview and Knockout views.
- * - Priority 1: If the backend already provides real knockout matches, display them.
- * - Priority 2: If Group Stage is completed and qualification config is valid,
- *   automatically calculate qualified teams and build the deterministic frontend bracket.
- * - Otherwise: Report exact Group Stage completion progress or missing configuration honestly.
+ * Matches a persisted backend match for a given stage & expected team pair (if one exists),
+ * falling back to unmatched persisted matches in slot order so manually created knockout
+ * fixtures are always respected and never overwritten or duplicated.
+ */
+function claimPersistedMatch(stageMatches, usedMatchIds, homeId, awayId) {
+  const pairKey = homeId && awayId ? makeTeamPairKey(homeId, awayId) : '';
+  if (pairKey) {
+    const exact = stageMatches.find(
+      (m) => !usedMatchIds.has(m.id) && makeTeamPairKey(m.homeTeamId, m.awayTeamId) === pairKey
+    );
+    if (exact) {
+      usedMatchIds.add(exact.id);
+      return exact;
+    }
+  }
+  return null;
+}
+
+/**
+ * Builds the unified FIFA World Cup single-elimination bracket combining:
+ * 1. Real persisted knockout matches from the backend (always prioritized).
+ * 2. Automatic progression of confirmed winners from FINISHED matches into downstream rounds.
+ * 3. Deterministic cross-group pairings from completed Group Stage standings.
+ * 4. Exact list of missing persistable fixtures (`pendingFixturesToCreate`) that an authorized
+ *    organizer can auto-create via existing POST /api/matches without duplicating any fixture.
  */
 export function resolveTournamentKnockoutState(tournament, groups = [], teams = [], matches = []) {
   const persisted = extractPersistedKnockoutData(matches);
   const groupStage = evaluateGroupStage(tournament, groups, teams, matches);
   const qualificationConfig = resolveQualificationConfig(tournament, groupStage.groupBreakdowns);
 
-  const projected =
-    !persisted.hasPersistedKnockout && groupStage.isCompleted && qualificationConfig.valid
-      ? buildProjectedKnockoutBracket(groupStage, qualificationConfig)
-      : { ready: false, qualifiedTeams: [], rounds: [], unsupportedSizeReason: '' };
+  const canProjectFromGroups = groupStage.isCompleted && qualificationConfig.valid;
+  const initialBuild = canProjectFromGroups
+    ? buildInitialRoundSlots(groupStage.groupBreakdowns, qualificationConfig.perGroup)
+    : { qualifiedTeams: [], bracketSize: 0, slots: [] };
 
-  const mode = persisted.hasPersistedKnockout
-    ? 'PERSISTED'
-    : projected.ready
-      ? 'CALCULATED_FROM_GROUPS'
-      : 'WAITING';
+  const qualifiedTeams = initialBuild.qualifiedTeams;
+  const qualifierByTeamId = new Map(qualifiedTeams.map((q) => [q.teamId, q]));
+
+  // Determine stage progression list
+  let stageList = null;
+  let unsupportedSizeReason = '';
+
+  if (canProjectFromGroups) {
+    stageList = STAGES_BY_BRACKET_SIZE[initialBuild.bracketSize] || null;
+    if (!stageList) {
+      unsupportedSizeReason = `Knockout brackets support up to 32 qualified clubs (currently ${qualifiedTeams.length} qualified clubs).`;
+    }
+  } else if (persisted.hasPersistedKnockout && persisted.populatedRounds.length > 0) {
+    // Backend already has knockout matches even without full completed group stage:
+    // display from the earliest persisted knockout stage through FINAL!
+    const earliestStage = persisted.populatedRounds[0].stage;
+    const startIdx = KNOCKOUT_ROUNDS.findIndex((r) => r.stage === earliestStage);
+    if (startIdx >= 0) {
+      stageList = KNOCKOUT_ROUNDS.slice(startIdx).map((r) => r.stage);
+    }
+  }
+
+  if (!stageList || stageList.length === 0) {
+    const mode = persisted.hasPersistedKnockout ? 'PERSISTED' : 'WAITING';
+    const thirdPlaceMatches = (persisted.playoffMatches || []).map((m, idx) => ({
+      ...m,
+      bracketSlot: idx + 1,
+      isProjected: false,
+      isThirdPlace: true,
+    }));
+    return {
+      mode,
+      persisted,
+      groupStage,
+      qualificationConfig,
+      projected: {
+        ready: false,
+        qualifiedTeams,
+        rounds: [],
+        unsupportedSizeReason,
+      },
+      unifiedRounds: persisted.populatedRounds,
+      thirdPlace: {
+        ...THIRD_PLACE_META,
+        hasMatch: thirdPlaceMatches.length > 0,
+        matches: thirdPlaceMatches,
+        isProjected: false,
+        hasLive: thirdPlaceMatches.some((m) => getMatchDisplayStatus(m) === 'LIVE'),
+        finishedCount: thirdPlaceMatches.filter((m) => getMatchDisplayStatus(m) === 'FINISHED').length,
+      },
+      awaitingSemiFinals: false,
+      pendingFixturesToCreate: [],
+      hasUnpersistableRounds: false,
+      shouldAutoDisplayOnOverview: persisted.hasPersistedKnockout,
+      tabBadge: persisted.hasPersistedKnockout ? persisted.stats.total : null,
+    };
+  }
+
+  // Build unified round-by-round bracket tree with automatic winner progression
+  const unifiedRounds = [];
+  const pendingFixturesToCreate = [];
+  const usedPersistedMatchIds = new Set();
+
+  // Track existing (stage, teamPair) across ALL persisted matches for strict duplicate prevention
+  const existingStagePairKeys = new Set();
+  for (const m of persisted.knockoutMatches) {
+    const key = makeTeamPairKey(m.homeTeamId, m.awayTeamId);
+    if (m.stage && key) {
+      existingStagePairKeys.add(`${m.stage}::${key}`);
+    }
+  }
+
+  let prevRoundSlots = [];
+  let prevRoundMeta = null;
+
+  stageList.forEach((stage, roundIdx) => {
+    const meta = ROUND_META_BY_STAGE[stage];
+    const stagePersisted = sortKnockoutMatches(persisted.byStage.get(stage) || []);
+    const isFirstRound = roundIdx === 0;
+    const roundNumber = roundIdx + 1;
+
+    // Neither Final nor Third-Place Match appears or generates before both Semi-finals finish
+    // (unless real persisted FINAL matches already exist from the backend).
+    if (
+      stage === 'FINAL' &&
+      prevRoundMeta?.stage === 'SEMI_FINAL' &&
+      stagePersisted.length === 0
+    ) {
+      const bothSemiFinalsDecided =
+        prevRoundSlots.length === 2 &&
+        prevRoundSlots.every(
+          (s) =>
+            !s.isProjected &&
+            s.advancingQualifier?.teamId &&
+            s.eliminatedQualifier?.teamId &&
+            s.advancingQualifier.teamId !== s.eliminatedQualifier.teamId
+        );
+      if (!bothSemiFinalsDecided) {
+        return;
+      }
+    }
+
+    let slotDefs = [];
+
+    if (isFirstRound && canProjectFromGroups && initialBuild.slots.length > 0) {
+      // Round 1 from completed Group Stage standings
+      slotDefs = initialBuild.slots.map((slot, idx) => {
+        if (slot.isBye) {
+          return {
+            slotNumber: idx + 1,
+            isBye: true,
+            homeQualifier: slot.home,
+            awayQualifier: null,
+            homePlaceholder: null,
+            awayPlaceholder: 'BYE — Advances Automatically',
+            persistedMatch: null,
+          };
+        }
+        const matched = claimPersistedMatch(
+          stagePersisted,
+          usedPersistedMatchIds,
+          slot.home.teamId,
+          slot.away.teamId
+        );
+        return {
+          slotNumber: idx + 1,
+          isBye: false,
+          homeQualifier: slot.home,
+          awayQualifier: slot.away,
+          homePlaceholder: null,
+          awayPlaceholder: null,
+          persistedMatch: matched,
+        };
+      });
+
+      // Include any extra persisted matches in this stage that didn't match standard pairings
+      for (const extra of stagePersisted) {
+        if (!usedPersistedMatchIds.has(extra.id)) {
+          usedPersistedMatchIds.add(extra.id);
+          slotDefs.push({
+            slotNumber: slotDefs.length + 1,
+            isBye: false,
+            homeQualifier: qualifierFromTeam(extra.homeTeam, qualifierByTeamId),
+            awayQualifier: qualifierFromTeam(extra.awayTeam, qualifierByTeamId),
+            homePlaceholder: null,
+            awayPlaceholder: null,
+            persistedMatch: extra,
+          });
+        }
+      }
+    } else if (isFirstRound) {
+      // Round 1 directly from persisted backend matches (group stage not completed in frontend)
+      slotDefs = stagePersisted.map((m, idx) => {
+        usedPersistedMatchIds.add(m.id);
+        return {
+          slotNumber: idx + 1,
+          isBye: false,
+          homeQualifier: qualifierFromTeam(m.homeTeam, qualifierByTeamId),
+          awayQualifier: qualifierFromTeam(m.awayTeam, qualifierByTeamId),
+          homePlaceholder: null,
+          awayPlaceholder: null,
+          persistedMatch: m,
+        };
+      });
+    } else {
+      // Downstream round (roundIdx > 0): pair adjacent feeder slots from previous round
+      const expectedSlotCount = Math.max(1, Math.ceil(prevRoundSlots.length / 2));
+      for (let i = 0; i < expectedSlotCount; i += 1) {
+        const feedA = prevRoundSlots[i * 2] || null;
+        const feedB = prevRoundSlots[i * 2 + 1] || null;
+
+        const winnerA = feedA?.advancingQualifier || null;
+        const winnerB = feedB?.advancingQualifier || null;
+
+        const feedCode = prevRoundMeta?.code || 'Match';
+        const homePlaceholder = winnerA
+          ? null
+          : feedA
+            ? `Winner ${feedCode} #${feedA.bracketSlot}`
+            : 'TBD';
+        const awayPlaceholder = winnerB
+          ? null
+          : feedB
+            ? `Winner ${feedCode} #${feedB.bracketSlot}`
+            : 'TBD';
+
+        let matched = null;
+        if (winnerA && winnerB) {
+          matched = claimPersistedMatch(
+            stagePersisted,
+            usedPersistedMatchIds,
+            winnerA.teamId,
+            winnerB.teamId
+          );
+        }
+        // Fallback: if backend already has a persisted match at this slot index even if feeders weren't linked
+        if (!matched && !canProjectFromGroups && stagePersisted[i] && !usedPersistedMatchIds.has(stagePersisted[i].id)) {
+          matched = stagePersisted[i];
+          usedPersistedMatchIds.add(matched.id);
+        }
+
+        slotDefs.push({
+          slotNumber: i + 1,
+          isBye: false,
+          homeQualifier:
+            matched?.homeTeam
+              ? qualifierFromTeam(matched.homeTeam, qualifierByTeamId)
+              : winnerA,
+          awayQualifier:
+            matched?.awayTeam
+              ? qualifierFromTeam(matched.awayTeam, qualifierByTeamId)
+              : winnerB,
+          homePlaceholder: matched ? null : homePlaceholder,
+          awayPlaceholder: matched ? null : awayPlaceholder,
+          persistedMatch: matched,
+        });
+      }
+
+      // Append any remaining unmatched persisted matches in this stage
+      for (const extra of stagePersisted) {
+        if (!usedPersistedMatchIds.has(extra.id)) {
+          usedPersistedMatchIds.add(extra.id);
+          slotDefs.push({
+            slotNumber: slotDefs.length + 1,
+            isBye: false,
+            homeQualifier: qualifierFromTeam(extra.homeTeam, qualifierByTeamId),
+            awayQualifier: qualifierFromTeam(extra.awayTeam, qualifierByTeamId),
+            homePlaceholder: null,
+            awayPlaceholder: null,
+            persistedMatch: extra,
+          });
+        }
+      }
+    }
+
+    // Build final renderable slot objects & detect ready-to-persist fixtures
+    const builtSlots = slotDefs.map((def) => {
+      if (def.persistedMatch) {
+        const winnerTeam = resolveMatchWinnerTeam(def.persistedMatch);
+        const loserTeam = resolveMatchLoserTeam(def.persistedMatch);
+        return {
+          ...def.persistedMatch,
+          bracketSlot: def.slotNumber,
+          isProjected: false,
+          isBye: false,
+          advancingQualifier: winnerTeam
+            ? qualifierFromTeam(winnerTeam, qualifierByTeamId)
+            : null,
+          eliminatedQualifier: loserTeam
+            ? qualifierFromTeam(loserTeam, qualifierByTeamId)
+            : null,
+        };
+      }
+
+      // Legitimate BYE slot advances its real qualified team directly to the next round
+      if (def.isBye && def.homeQualifier) {
+        return {
+          id: `bye-${stage}-${def.slotNumber}`,
+          stage,
+          bracketSlot: def.slotNumber,
+          isProjected: true,
+          isBye: true,
+          homeQualifier: def.homeQualifier,
+          awayQualifier: null,
+          homeTeam: def.homeQualifier.team,
+          awayTeam: null,
+          homePlaceholder: null,
+          awayPlaceholder: 'BYE · Advances',
+          advancingQualifier: def.homeQualifier,
+          eliminatedQualifier: null,
+        };
+      }
+
+      // Check if both teams are confirmed AND stage is persistable via POST /api/matches
+      if (
+        meta.persistable &&
+        def.homeQualifier?.teamId &&
+        def.awayQualifier?.teamId &&
+        def.homeQualifier.teamId !== def.awayQualifier.teamId
+      ) {
+        const pairKey = makeTeamPairKey(def.homeQualifier.teamId, def.awayQualifier.teamId);
+        const stagePairKey = `${stage}::${pairKey}`;
+        if (!existingStagePairKeys.has(stagePairKey)) {
+          existingStagePairKeys.add(stagePairKey);
+          pendingFixturesToCreate.push({
+            stage,
+            roundNumber,
+            homeTeamId: def.homeQualifier.teamId,
+            awayTeamId: def.awayQualifier.teamId,
+            homeTeamName: def.homeQualifier.team?.name || 'Home Club',
+            awayTeamName: def.awayQualifier.team?.name || 'Away Club',
+            dedupeKey: `${tournament?.id || ''}:${stagePairKey}`,
+          });
+        }
+      }
+
+      return {
+        id: `projected-${stage}-${def.slotNumber}`,
+        stage,
+        bracketSlot: def.slotNumber,
+        isProjected: true,
+        isBye: false,
+        homeQualifier: def.homeQualifier,
+        awayQualifier: def.awayQualifier,
+        homeTeam: def.homeQualifier?.team || null,
+        awayTeam: def.awayQualifier?.team || null,
+        homePlaceholder: def.homePlaceholder,
+        awayPlaceholder: def.awayPlaceholder,
+        // NEVER advance from an unplayed or unfinished match
+        advancingQualifier: null,
+        eliminatedQualifier: null,
+      };
+    });
+
+    const persistedCountInRound = builtSlots.filter((s) => !s.isProjected).length;
+    const finishedCountInRound = builtSlots.filter(
+      (s) => !s.isProjected && getMatchDisplayStatus(s) === 'FINISHED'
+    ).length;
+
+    unifiedRounds.push({
+      ...meta,
+      matches: builtSlots,
+      persistedCount: persistedCountInRound,
+      finishedCount: finishedCountInRound,
+      isProjectedRound: persistedCountInRound === 0,
+      hasLive: builtSlots.some((s) => !s.isProjected && getMatchDisplayStatus(s) === 'LIVE'),
+    });
+
+    prevRoundSlots = builtSlots;
+    prevRoundMeta = meta;
+  });
+
+  // Resolve Official Third-Place Match (PLAYOFF) strictly after both Semi-finals finish
+  const sfRound = unifiedRounds.find((r) => r.stage === 'SEMI_FINAL') || null;
+  const sfSlots = sfRound?.matches || [];
+  const bothSemiFinalsFinished =
+    sfSlots.length === 2 &&
+    sfSlots.every(
+      (s) =>
+        !s.isProjected &&
+        s.advancingQualifier?.teamId &&
+        s.eliminatedQualifier?.teamId &&
+        s.advancingQualifier.teamId !== s.eliminatedQualifier.teamId
+    );
+  const sfLoserA = bothSemiFinalsFinished ? sfSlots[0].eliminatedQualifier : null;
+  const sfLoserB = bothSemiFinalsFinished ? sfSlots[1].eliminatedQualifier : null;
+  const hasDistinctSfLosers = Boolean(
+    sfLoserA?.teamId && sfLoserB?.teamId && sfLoserA.teamId !== sfLoserB.teamId
+  );
+
+  const existingPlayoffs = persisted.playoffMatches || [];
+  let thirdPlaceMatches = [];
+  if (existingPlayoffs.length > 0) {
+    thirdPlaceMatches = existingPlayoffs.map((m, idx) => ({
+      ...m,
+      bracketSlot: idx + 1,
+      isProjected: false,
+      isBye: false,
+      isThirdPlace: true,
+    }));
+  } else if (hasDistinctSfLosers) {
+    const sfRoundNum = Number(sfSlots[0]?.roundNumber) || unifiedRounds.length;
+    const thirdPlaceRoundNumber = Math.max(1, sfRoundNum + 1);
+    pendingFixturesToCreate.push({
+      stage: 'PLAYOFF',
+      roundNumber: thirdPlaceRoundNumber,
+      homeTeamId: sfLoserA.teamId,
+      awayTeamId: sfLoserB.teamId,
+      homeTeamName: sfLoserA.team?.name || 'Home Club',
+      awayTeamName: sfLoserB.team?.name || 'Away Club',
+      dedupeKey: `${tournament?.id || ''}:PLAYOFF`,
+    });
+
+    thirdPlaceMatches = [
+      {
+        id: 'projected-PLAYOFF-1',
+        stage: 'PLAYOFF',
+        bracketSlot: 1,
+        isProjected: true,
+        isBye: false,
+        isThirdPlace: true,
+        homeQualifier: sfLoserA,
+        awayQualifier: sfLoserB,
+        homeTeam: sfLoserA.team || null,
+        awayTeam: sfLoserB.team || null,
+        homePlaceholder: null,
+        awayPlaceholder: null,
+        advancingQualifier: null,
+      },
+    ];
+  }
+
+  const thirdPlace = {
+    ...THIRD_PLACE_META,
+    hasMatch: thirdPlaceMatches.length > 0,
+    matches: thirdPlaceMatches,
+    isProjected:
+      thirdPlaceMatches.length > 0 && thirdPlaceMatches.every((m) => m.isProjected),
+    hasLive: thirdPlaceMatches.some(
+      (m) => !m.isProjected && getMatchDisplayStatus(m) === 'LIVE'
+    ),
+    finishedCount: thirdPlaceMatches.filter(
+      (m) => !m.isProjected && getMatchDisplayStatus(m) === 'FINISHED'
+    ).length,
+  };
+
+  const hasPersisted = persisted.hasPersistedKnockout;
+  const hasProjected =
+    unifiedRounds.some((r) => r.matches.some((m) => m.isProjected)) ||
+    thirdPlace.isProjected;
+  const mode = hasPersisted
+    ? hasProjected
+      ? 'HYBRID'
+      : 'PERSISTED'
+    : 'CALCULATED_FROM_GROUPS';
 
   return {
     mode,
     persisted,
     groupStage,
     qualificationConfig,
-    projected,
-    shouldAutoDisplayOnOverview: mode === 'PERSISTED' || mode === 'CALCULATED_FROM_GROUPS',
-    tabBadge: persisted.hasPersistedKnockout
+    projected: {
+      ready: canProjectFromGroups && unifiedRounds.length > 0,
+      qualifiedTeams,
+      rounds: unifiedRounds,
+      unsupportedSizeReason,
+    },
+    unifiedRounds,
+    thirdPlace,
+    awaitingSemiFinals: Boolean(sfRound && !bothSemiFinalsFinished),
+    pendingFixturesToCreate,
+    hasUnpersistableRounds: unifiedRounds.some((r) => !r.persistable),
+    shouldAutoDisplayOnOverview: unifiedRounds.length > 0 || persisted.hasPersistedKnockout,
+    tabBadge: hasPersisted
       ? persisted.stats.total
-      : projected.ready
-        ? `${projected.qualifiedTeams.length}Q`
+      : qualifiedTeams.length > 0
+        ? `${qualifiedTeams.length}Q`
         : null,
   };
 }
