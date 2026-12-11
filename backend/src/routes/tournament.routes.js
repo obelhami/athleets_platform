@@ -9,6 +9,7 @@ import {
 	createTournament,
 	createTournamentTeam,
 	assignTeamCaptain,
+	updateTournamentStatus,
 } from '../controllers/tournament.controller.js';
 import {
 	getTeamRoster,
@@ -47,6 +48,7 @@ router.post(
 );
 router.post('/:tournamentId/teams', authenticate, authorize('BDS', 'SUPER_USER'), createTournamentTeam);
 router.put('/:tournamentId/teams/:teamId/captain', authenticate, authorize('BDS', 'SUPER_USER'), assignTeamCaptain);
+router.patch('/:tournamentId/status', authenticate, authorize('BDS', 'SUPER_USER'), updateTournamentStatus);
 router.patch('/:tournamentId/market', authenticate, authorize('BDS', 'SUPER_USER'), updateTournamentMarket);
 
 // Player inbox & invite responses (placed before /:tournamentId parameterized routes)

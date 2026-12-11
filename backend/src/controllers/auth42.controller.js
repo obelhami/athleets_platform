@@ -6,6 +6,7 @@ import {
 	setNoCacheHeaders,
 	setOAuthStateCookie,
 } from '../utils/authCookies.js';
+import { registerRefreshToken } from '../utils/refreshTokenStore.js';
 
 const FT_ME_URL = 'https://api.intra.42.fr/v2/me';
 const FT_TOKEN_URL = 'https://api.intra.42.fr/oauth/token';
@@ -175,6 +176,9 @@ export async function handle42Callback(req, res) {
 			});
 
 			if (existingByEmail) {
+				if (existingByEmail.role !== 'PLAYER') {
+					return redirectWithOAuthError(res, 'oauth_account_conflict');
+				}
 				if (existingByEmail.status !== 'ACTIVE') {
 					return redirectWithOAuthError(res, 'oauth_account_inactive');
 				}
@@ -207,8 +211,14 @@ export async function handle42Callback(req, res) {
 			}
 		}
 
-		// 5. Issue access and refresh JWTs in HTTP-only cookies and redirect to frontend dashboard
-		setAuthCookies(res, user, req);
+		// 5. Issue access and refresh JWTs in HTTP-only cookies and persist refresh session
+		const issued = setAuthCookies(res, user, req);
+		await registerRefreshToken({
+			jti: issued.jti,
+			familyId: issued.familyId,
+			userId: user.id,
+			expiresAtMs: issued.expiresAtMs,
+		});
 
 		return res.redirect(`${getFrontendBaseUrl()}${getRoleRedirectPath(user.role)}`);
 	} catch (error) {

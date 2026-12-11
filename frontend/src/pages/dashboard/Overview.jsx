@@ -3,6 +3,7 @@ import { Link, useOutletContext } from 'react-router-dom';
 import { Button } from '../../components/Button';
 import { getAdminOverview, getMyInvites, getTournaments } from '../../services/auth';
 import { getRoleLabel, ROLES } from '../../utils/permissions';
+import { getStatusBadgeStyle } from '../../utils/tournamentTheme';
 
 function StatCard({ label, value, hint, to, highlight = false }) {
   const cardContent = (
@@ -148,11 +149,11 @@ export function Overview() {
             to="/dashboard/tournaments"
           />
           <StatCard
-            label="Ongoing Competitions"
+            label="In Progress"
             value={
               loading ? '—' : tournaments.filter((item) => item.status === 'ONGOING').length
             }
-            hint="Active campus matches"
+            hint={`${tournaments.filter((item) => item.status === 'READY_TO_START').length} ready to start`}
             to="/dashboard/tournaments"
           />
         </div>
@@ -311,26 +312,31 @@ export function Overview() {
           </p>
         ) : (
           <div className="mt-4 divide-y divide-slate-100">
-            {recentTournaments.map((item) => (
-              <Link
-                key={item.id}
-                to={`/dashboard/tournaments/${item.id}`}
-                className="flex flex-col justify-between gap-2 rounded-lg px-2 py-3 transition hover:bg-slate-50 sm:flex-row sm:items-center"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-[#213448]">
-                    {item.name}
-                  </p>
-                  <p className="text-xs text-[#547792]">
-                    {item.campus} · {item.format} · {item.teamCount} teams · Starts{' '}
-                    {new Date(item.startDate).toLocaleDateString()}
-                  </p>
-                </div>
-                <span className="w-fit shrink-0 rounded-full bg-[#EAE0CF] px-2.5 py-0.5 text-[11px] font-semibold text-[#213448]">
-                  {item.status}
-                </span>
-              </Link>
-            ))}
+            {recentTournaments.map((item) => {
+              const statusStyle = getStatusBadgeStyle(item.status);
+              return (
+                <Link
+                  key={item.id}
+                  to={`/dashboard/tournaments/${item.id}`}
+                  className="flex flex-col justify-between gap-2 rounded-lg px-2 py-3 transition hover:bg-slate-50 sm:flex-row sm:items-center"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-[#213448]">
+                      {item.name}
+                    </p>
+                    <p className="text-xs text-[#547792]">
+                      {item.campus} · {item.format} · {item.teamCount} teams · Starts{' '}
+                      {new Date(item.startDate).toLocaleDateString()}
+                    </p>
+                  </div>
+                  <span
+                    className={`w-fit shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusStyle.lightClasses}`}
+                  >
+                    {statusStyle.label}
+                  </span>
+                </Link>
+              );
+            })}
           </div>
         )}
       </div>

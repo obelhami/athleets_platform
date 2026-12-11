@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { PlayerAvatar } from '../TournamentVisuals';
+import { FootballPlayerCard } from '../FootballPlayerCard';
 
 /**
  * Reusable searchable player selector displaying avatars, names, Intra logins,
@@ -89,39 +89,31 @@ export function PlayerSelect({
 
       {/* Selected Player Summary Card */}
       {selectedPlayer && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-[#213448] bg-[#EAE0CF]/35 p-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <PlayerAvatar player={selectedPlayer} size="sm" />
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <p className="truncate text-sm font-extrabold text-[#213448]">
-                  {`${selectedPlayer.firstName || ''} ${selectedPlayer.lastName || ''}`.trim() ||
-                    selectedPlayer.intraLogin ||
-                    'Selected Player'}
-                </p>
-                <span className="rounded-full bg-[#213448] px-2 py-0.5 text-[10px] font-bold text-[#EAE0CF]">
-                  Selected
-                </span>
-              </div>
-              <p className="truncate text-xs text-[#547792]">
-                {selectedPlayer.intraLogin ? `@${selectedPlayer.intraLogin}` : selectedPlayer.email || ''}
-                {selectedPlayer.currentTeamName ? ` · ${selectedPlayer.currentTeamName}` : ''}
-                {selectedPlayer.teamRole ? ` (${selectedPlayer.teamRole})` : ''}
-              </p>
-            </div>
-          </div>
-
-          {!disabled && (
-            <button
-              type="button"
-              onClick={handleClear}
-              aria-label="Clear selected player"
-              className="shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#213448] transition hover:border-[#547792]"
-            >
-              Change
-            </button>
-          )}
-        </div>
+        <FootballPlayerCard
+          variant="compact"
+          player={selectedPlayer}
+          role={selectedPlayer.teamRole || null}
+          teamName={selectedPlayer.currentTeamName || ''}
+          subtitle={selectedPlayer.currentTeamName ? '' : 'Free Agent'}
+          selected
+          badge={
+            <span className="rounded-full bg-[#EAE0CF] px-2 py-0.5 text-[10px] font-extrabold text-[#213448]">
+              Selected
+            </span>
+          }
+          actions={
+            !disabled ? (
+              <button
+                type="button"
+                onClick={handleClear}
+                aria-label="Clear selected player"
+                className="shrink-0 rounded-lg border border-white/25 bg-white/10 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-white/20"
+              >
+                Change
+              </button>
+            ) : null
+          }
+        />
       )}
 
       {/* Search Input */}
@@ -192,77 +184,49 @@ export function PlayerSelect({
         <div
           role="listbox"
           aria-label={label}
-          className="max-h-64 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/60 p-2"
+          className="max-h-72 space-y-2 overflow-y-auto rounded-xl border border-[#94B4C1]/40 bg-[#0f1c2b] p-2.5"
         >
           {filteredPlayers.length === 0 ? (
-            <p className="py-5 text-center text-xs text-[#547792]">
+            <p className="py-5 text-center text-xs text-[#94B4C1]">
               No players match &ldquo;{query.trim()}&rdquo;.
             </p>
           ) : (
             filteredPlayers.map((player) => {
               const isSelected = player.id === value;
               const isUnavailable = Boolean(player.disabled);
-              const fullName =
-                `${player.firstName || ''} ${player.lastName || ''}`.trim() ||
-                player.intraLogin ||
-                'Unnamed Player';
 
               return (
-                <button
+                <div
                   key={player.id}
-                  type="button"
                   role="option"
                   aria-selected={isSelected}
-                  disabled={disabled || isUnavailable}
-                  onClick={() => handleSelect(player)}
-                  className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
-                    isSelected
-                      ? 'border-[#213448] bg-[#EAE0CF]/50 shadow-2xs'
-                      : isUnavailable
-                        ? 'cursor-not-allowed border-slate-200/70 bg-slate-100/80 opacity-65'
-                        : 'border-slate-200 bg-white hover:border-[#547792] hover:bg-white'
-                  }`}
                 >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <PlayerAvatar player={player} size="sm" />
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="truncate text-sm font-bold text-[#213448]">{fullName}</p>
-                        {player.teamRole && (
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                              player.teamRole === 'CAPTAIN'
-                                ? 'bg-[#213448] text-[#EAE0CF]'
-                                : 'bg-slate-100 text-[#547792]'
-                            }`}
-                          >
-                            {player.teamRole}
-                          </span>
-                        )}
-                      </div>
-                      <p className="truncate text-xs text-[#547792]">
-                        {player.intraLogin ? `@${player.intraLogin}` : player.email || '42 Student'}
-                        {player.currentTeamName ? ` · ${player.currentTeamName}` : ' · Free Agent'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="shrink-0">
-                    {isSelected ? (
-                      <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#213448] text-xs font-bold text-[#EAE0CF]">
-                        &#10003;
-                      </span>
-                    ) : isUnavailable ? (
-                      <span className="rounded-md bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                        {player.disabledReason || 'Unavailable'}
-                      </span>
-                    ) : (
-                      <span className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-[#547792]">
-                        Select
-                      </span>
-                    )}
-                  </div>
-                </button>
+                  <FootballPlayerCard
+                    variant="compact"
+                    player={player}
+                    role={player.teamRole || null}
+                    teamName={player.currentTeamName || ''}
+                    subtitle={player.currentTeamName ? '' : 'Free Agent'}
+                    selected={isSelected}
+                    disabled={disabled || isUnavailable}
+                    onClick={() => handleSelect(player)}
+                    badge={
+                      isSelected ? (
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#EAE0CF] text-xs font-black text-[#213448]">
+                          &#10003;
+                        </span>
+                      ) : isUnavailable ? (
+                        <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-[#94B4C1]">
+                          {player.disabledReason || 'Unavailable'}
+                        </span>
+                      ) : (
+                        <span className="rounded-lg border border-[#EAE0CF]/50 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-[#EAE0CF]">
+                          Select
+                        </span>
+                      )
+                    }
+                  />
+                </div>
               );
             })
           )}

@@ -94,7 +94,7 @@ export function MatchCard({
 
   return (
     <article
-      className={`overflow-hidden rounded-2xl border bg-white shadow-2xs transition ${
+      className={`min-w-0 overflow-hidden rounded-2xl border bg-white shadow-2xs transition ${
         involvesMyTeam
           ? 'border-[#213448] ring-2 ring-[#94B4C1]/45'
           : displayStatus === 'UNSCHEDULED'
@@ -104,10 +104,10 @@ export function MatchCard({
     >
       {/* Match Broadcast Strip */}
       <div
-        className={`flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[11px] font-bold text-white ${theme.groupHeaderBg}`}
+        className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[11px] font-bold text-white sm:px-4 ${theme.groupHeaderBg}`}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span>
+          <span className="break-words">
             {stageLabel} · Round {match.roundNumber}
           </span>
           {match.legNumber && (
@@ -130,12 +130,62 @@ export function MatchCard({
       </div>
 
       {/* Teams & Scoreboard */}
-      <div className="p-4">
-        <div className="grid grid-cols-1 items-center gap-2.5 min-[420px]:grid-cols-[1fr_auto_1fr] min-[420px]:gap-3">
+      <div className="p-3.5 sm:p-4">
+        {/* Mobile (<sm): clean two-row fixture scoreboard so long team names never collide */}
+        <div className="space-y-2 sm:hidden">
+          <div className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <TeamCrest team={match.homeTeam} size="sm" />
+              <div className="min-w-0">
+                <p className="line-clamp-2 break-words text-sm font-extrabold leading-tight text-[#213448]">
+                  {match.homeTeam?.name || 'Home Club'}
+                </p>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">
+                  Home{myTeamId && match.homeTeamId === myTeamId ? ' · My Club' : ''}
+                </p>
+              </div>
+            </div>
+            {showScore ? (
+              <span className="shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-sm font-extrabold text-[#EAE0CF]">
+                {match.homeScore ?? 0}
+              </span>
+            ) : (
+              <span className="shrink-0 rounded-md bg-slate-200/70 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#547792]">
+                H
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <TeamCrest team={match.awayTeam} size="sm" />
+              <div className="min-w-0">
+                <p className="line-clamp-2 break-words text-sm font-extrabold leading-tight text-[#213448]">
+                  {match.awayTeam?.name || 'Away Club'}
+                </p>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">
+                  Away{myTeamId && match.awayTeamId === myTeamId ? ' · My Club' : ''}
+                </p>
+              </div>
+            </div>
+            {showScore ? (
+              <span className="shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-sm font-extrabold text-[#EAE0CF]">
+                {match.awayScore ?? 0}
+              </span>
+            ) : (
+              <span className="shrink-0 rounded-md bg-slate-200/70 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#547792]">
+                A
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Tablet & Desktop (sm+): spacious 3-column broadcast scoreboard */}
+        <div className="hidden items-center gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
           <div className="flex min-w-0 items-center gap-2.5">
             <TeamCrest team={match.homeTeam} size="sm" />
             <div className="min-w-0">
-              <p className="truncate text-sm font-extrabold text-[#213448]">
+              <p className="line-clamp-2 break-words text-sm font-extrabold leading-snug text-[#213448]">
                 {match.homeTeam?.name || 'Home Club'}
               </p>
               <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">
@@ -144,14 +194,14 @@ export function MatchCard({
             </div>
           </div>
 
-          <div className="w-fit justify-self-center rounded-xl bg-[#213448] px-3.5 py-1.5 text-center text-xs font-extrabold tracking-wider text-[#EAE0CF]">
+          <div className="w-fit shrink-0 justify-self-center rounded-xl bg-[#213448] px-3.5 py-1.5 text-center text-xs font-extrabold tracking-wider text-[#EAE0CF]">
             {showScore ? `${match.homeScore ?? 0} – ${match.awayScore ?? 0}` : 'VS'}
           </div>
 
-          <div className="flex min-w-0 items-center gap-2.5 min-[420px]:flex-row-reverse min-[420px]:justify-start">
+          <div className="flex min-w-0 flex-row-reverse items-center justify-start gap-2.5">
             <TeamCrest team={match.awayTeam} size="sm" />
-            <div className="min-w-0 min-[420px]:text-right">
-              <p className="truncate text-sm font-extrabold text-[#213448]">
+            <div className="min-w-0 text-right">
+              <p className="line-clamp-2 break-words text-sm font-extrabold leading-snug text-[#213448]">
                 {match.awayTeam?.name || 'Away Club'}
               </p>
               <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">
@@ -165,7 +215,7 @@ export function MatchCard({
         <div className="mt-3.5 flex flex-col gap-2.5 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             {kickoff ? (
-              <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-[#213448]">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#213448]">
                 <svg
                   aria-hidden="true"
                   className="h-3.5 w-3.5 shrink-0 text-[#547792]"
@@ -180,7 +230,7 @@ export function MatchCard({
                     d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
                   />
                 </svg>
-                <span>{kickoff.full}</span>
+                <span className="break-words">{kickoff.full}</span>
               </div>
             ) : (
               <div className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
@@ -190,10 +240,10 @@ export function MatchCard({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+          <div className="flex flex-col gap-2 min-[380px]:flex-row min-[380px]:flex-wrap min-[380px]:items-center sm:shrink-0">
             <Link
               to={`/dashboard/matches/${match.id}`}
-              className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-[#94B4C1] bg-[#EAE0CF]/40 px-3 py-1.5 text-xs font-bold text-[#213448] transition hover:bg-[#EAE0CF]"
+              className="inline-flex min-h-[36px] w-full items-center justify-center rounded-lg border border-[#94B4C1] bg-[#EAE0CF]/40 px-3 py-1.5 text-xs font-bold text-[#213448] transition hover:bg-[#EAE0CF] min-[380px]:w-auto"
             >
               {canSchedule && displayStatus !== 'FINISHED' ? 'Match Control →' : 'Match Center →'}
             </Link>
@@ -201,7 +251,7 @@ export function MatchCard({
               <Button
                 size="sm"
                 variant={kickoff ? 'outline' : 'primary'}
-                className="!min-h-[34px] !w-auto !px-3 !py-1.5 !text-xs"
+                className="!min-h-[36px] min-[380px]:!w-auto !px-3 !py-1.5 !text-xs"
                 onClick={openEditor}
               >
                 {kickoff ? 'Reschedule' : 'Schedule Match'}

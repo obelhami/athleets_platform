@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma.js';
+import { getActiveMarketSession } from '../services/marketSessionService.js';
 
 const USER_PUBLIC_SELECT = {
 	id: true,
@@ -183,12 +184,19 @@ export async function getTeamRoster(req, res) {
 export async function addTeamMember(req, res) {
 	try {
 		const { tournamentId, teamId } = req.params;
-		const { userId, intraLogin } = req.body;
+		const { userId, intraLogin } = req.body || {};
 
 		if (!userId && !intraLogin) {
 			return res.status(400).json({
 				message: 'Provide either userId or intraLogin of the player to invite.',
 			});
+		}
+
+		if (userId !== undefined && typeof userId !== 'string') {
+			return res.status(400).json({ message: 'userId must be a valid string.' });
+		}
+		if (intraLogin !== undefined && typeof intraLogin !== 'string') {
+			return res.status(400).json({ message: 'intraLogin must be a valid string.' });
 		}
 
 		// 1. Verify role and tournament scope
@@ -197,10 +205,24 @@ export async function addTeamMember(req, res) {
 			return res.status(check.error.status).json({ message: check.error.message });
 		}
 		const { tournament } = check;
-		if (tournament.status !== 'REGISTRATION') {
+		if (tournament.status === 'COMPLETED' || tournament.status === 'CANCELLED') {
 			return res.status(400).json({
-				message: 'Roster changes are locked once the tournament has started.',
+				message: 'Roster changes are closed because this tournament has ended.',
 			});
+		}
+
+		if (tournament.status !== 'REGISTRATION') {
+			const { active: activeMarketSession } = await getActiveMarketSession(tournament.id);
+			const hasLegacyOngoingMarket =
+				tournament.status === 'ONGOING' &&
+				Boolean(tournament.activeMarketType) &&
+				(!tournament.marketClosesAt || new Date() <= new Date(tournament.marketClosesAt));
+
+			if (!activeMarketSession && !hasLegacyOngoingMarket) {
+				return res.status(400).json({
+					message: 'Roster changes are closed while registration and the tournament market are closed.',
+				});
+			}
 		}
 
 		// 2. Locate target player by ID or 42 intraLogin
@@ -218,8 +240,13 @@ export async function addTeamMember(req, res) {
 			});
 		}
 
-		// 3. Validate confirmed membership and pending invitation uniqueness
+		// 3. Validate team capacity, confirmed membership, and pending invitation uniqueness
 		const invite = await prisma.$transaction(async (tx) => {
+			const currentRosterCount = await tx.teamMember.count({ where: { teamId } });
+			if (currentRosterCount >= tournament.maxPlayersPerTeam) {
+				throw new Error('TEAM_FULL');
+			}
+
 			const existingMembership = await tx.teamMember.findUnique({
 				where: {
 					tournamentId_userId: {
@@ -268,6 +295,9 @@ export async function addTeamMember(req, res) {
 			invite,
 		});
 	} catch (error) {
+		if (error.message === 'TEAM_FULL') {
+			return res.status(400).json({ message: 'Your team has already reached maximum player capacity.' });
+		}
 		if (error.message === 'ALREADY_ON_THIS_TEAM') {
 			return res.status(409).json({ message: 'Player is already on your team.' });
 		}

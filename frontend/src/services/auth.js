@@ -100,6 +100,9 @@ async function request(path, options = {}, hasRetried = false) {
   if (!response.ok) {
     const error = new Error(data?.message || `Request failed (${response.status})`);
     error.status = response.status;
+    if (data?.code) error.code = data.code;
+    if (data?.details !== undefined) error.details = data.details;
+    error.data = data;
     throw error;
   }
 
@@ -307,6 +310,13 @@ export async function updateTournamentMarket(tournamentId, payload) {
   });
 }
 
+export async function updateTournamentStatus(tournamentId, status) {
+  return request(`/api/tournaments/${encodeURIComponent(tournamentId)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+}
+
 export async function createGroup({ name, tournamentId }) {
   return request('/api/groups', {
     method: 'POST',
@@ -366,6 +376,25 @@ export async function addMatchEvent(matchId, payload) {
   });
 }
 
+export async function updateMatchEvent(matchId, eventId, payload) {
+  return request(
+    `/api/matches/${encodeURIComponent(matchId)}/events/${encodeURIComponent(eventId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function deleteMatchEvent(matchId, eventId) {
+  return request(
+    `/api/matches/${encodeURIComponent(matchId)}/events/${encodeURIComponent(eventId)}`,
+    {
+      method: 'DELETE',
+    }
+  );
+}
+
 export async function finishMatch(matchId) {
   return request(`/api/matches/${encodeURIComponent(matchId)}/finish`, {
     method: 'PATCH',
@@ -390,6 +419,45 @@ export async function scheduleMatch(matchId, scheduledAt) {
     method: 'PATCH',
     body: JSON.stringify({ scheduledAt }),
   });
+}
+
+export async function getMarketStatus(tournamentId) {
+  const query = tournamentId ? `?tournamentId=${encodeURIComponent(tournamentId)}` : '';
+  return request(`/api/market${query}`, {
+    method: 'GET',
+  });
+}
+
+export async function activateMarket(payload) {
+  return request('/api/market/activate', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getMyNotifications() {
+  return request('/api/notifications', {
+    method: 'GET',
+  });
+}
+
+export async function markNotificationRead(notificationId) {
+  return request(`/api/notifications/${encodeURIComponent(notificationId)}/read`, {
+    method: 'PATCH',
+    body: '{}',
+  });
+}
+
+export async function markAllNotificationsRead() {
+  return request('/api/notifications/read-all', {
+    method: 'PATCH',
+    body: '{}',
+  });
+}
+
+export function getUserAvatarUrl(userId) {
+  if (!userId) return '';
+  return `${API_URL}/api/users/${encodeURIComponent(userId)}/avatar`;
 }
 
 export async function getAdminOverview() {

@@ -38,22 +38,22 @@ export function ConfirmRemoveFromGroupModal({
       onClick={() => {
         if (!removing && typeof onCancel === 'function') onCancel();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#213448]/60 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#213448]/60 p-3 backdrop-blur-[2px] sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+        className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
       >
-        <div className="bg-gradient-to-r from-[#213448] to-[#547792] px-5 py-4 text-white">
+        <div className="shrink-0 bg-gradient-to-r from-[#213448] to-[#547792] px-4 py-3.5 text-white sm:px-5 sm:py-4">
           <p className="text-[10px] font-bold uppercase tracking-widest text-[#94B4C1]">
             Undo Group Assignment
           </p>
-          <h3 id="confirm-remove-group-title" className="mt-0.5 text-lg font-extrabold tracking-tight">
+          <h3 id="confirm-remove-group-title" className="mt-0.5 text-base font-extrabold tracking-tight sm:text-lg">
             Remove Club from Group
           </h3>
         </div>
 
-        <div className="space-y-4 p-5">
+        <div className="space-y-4 overflow-y-auto p-4 sm:p-5">
           <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5">
             <TeamCrest team={team} size="sm" />
             <div className="min-w-0">

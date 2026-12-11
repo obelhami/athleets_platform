@@ -1,9 +1,9 @@
-import { Link } from 'react-router-dom';
 import {
   deriveSeasonLabel,
   formatCompetitionDate,
   getStatusBadgeStyle,
 } from '../../utils/tournamentTheme';
+import { getNextLifecycleAction, LifecycleActionIcon } from './TournamentLifecyclePanel';
 import { CompetitionCrest } from './TournamentVisuals';
 import { TournamentSelect } from './selectors/TournamentSelect';
 
@@ -21,8 +21,12 @@ export function TournamentHeader({
   loadedPlayersCount,
   captainTeam,
   isOrganizer,
+  canManageLifecycle = false,
+  updatingStatus = false,
+  onTransitionStatus,
 }) {
   const statusInfo = getStatusBadgeStyle(tournament.status);
+  const nextLifecycleAction = canManageLifecycle ? getNextLifecycleAction(tournament.status) : null;
   const seasonLabel = deriveSeasonLabel(tournament.startDate);
   const dbTeamCount = tournament._count?.teams ?? loadedTeamsCount;
   const teamFillPercent = tournament.teamCount
@@ -30,47 +34,58 @@ export function TournamentHeader({
     : 0;
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      {/* Broadcast Competition Banner */}
-      <div className={`relative overflow-hidden ${theme.heroBg} px-4 pb-6 pt-5 text-white sm:px-7 sm:pb-7 sm:pt-6`}>
-        {/* Subtle decorative pitch geometry (pure CSS/SVG, no external images) */}
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 800 300"
-          preserveAspectRatio="none"
-          className={`pointer-events-none absolute inset-0 h-full w-full ${theme.heroPatternOpacity}`}
-        >
-          <defs>
-            <linearGradient id="stadium-beam" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor="#EAE0CF" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#94B4C1" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <polygon points="520,0 800,0 800,300 380,300" fill="url(#stadium-beam)" />
-          <circle cx="680" cy="150" r="110" fill="none" stroke="#94B4C1" strokeWidth="1.2" strokeOpacity="0.35" />
-          <circle cx="680" cy="150" r="46" fill="none" stroke="#EAE0CF" strokeWidth="1" strokeOpacity="0.25" />
-          <line x1="0" y1="265" x2="800" y2="265" stroke="#94B4C1" strokeWidth="1" strokeOpacity="0.25" />
-        </svg>
-
-        {/* Top accent competition ribbon */}
-        <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${theme.heroAccentBar}`} />
-
-        <div className="relative space-y-5">
-          {/* Top navigation & refresh bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Link
-              to="/dashboard/tournaments"
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-[#EAE0CF] transition hover:bg-white/15"
+    <>
+      <section className="w-full bg-white">
+        {/* Full-Width Broadcast Competition Banner */}
+        <div className={`relative w-full ${theme.heroBg} px-4 pb-6 pt-5 text-white sm:px-6 sm:pb-7 sm:pt-6 lg:px-10 xl:px-12`}>
+          {/* Subtle decorative pitch geometry */}
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+            <svg
+              viewBox="0 0 800 300"
+              preserveAspectRatio="none"
+              className={`h-full w-full ${theme.heroPatternOpacity}`}
             >
-              <span aria-hidden="true">&larr;</span>
-              <span>All Competitions</span>
-            </Link>
+              <defs>
+                <linearGradient id="stadium-beam" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#EAE0CF" stopOpacity="0.28" />
+                  <stop offset="100%" stopColor="#94B4C1" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <polygon points="520,0 800,0 800,300 380,300" fill="url(#stadium-beam)" />
+              <circle cx="680" cy="150" r="110" fill="none" stroke="#94B4C1" strokeWidth="1.2" strokeOpacity="0.35" />
+              <circle cx="680" cy="150" r="46" fill="none" stroke="#EAE0CF" strokeWidth="1" strokeOpacity="0.25" />
+              <line x1="0" y1="265" x2="800" y2="265" stroke="#94B4C1" strokeWidth="1" strokeOpacity="0.25" />
+            </svg>
+            <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${theme.heroAccentBar}`} />
+          </div>
+
+          <div className="relative space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-[#EAE0CF]/85">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#EAE0CF]" />
+                {tournament.campus} · Competition Hub
+              </span>
 
             <div className="flex flex-wrap items-center gap-2">
               {captainTeam && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[#EAE0CF]/50 bg-[#EAE0CF] px-3 py-1 text-[11px] font-extrabold text-[#213448]">
                   Captain · {captainTeam.name}
                 </span>
+              )}
+              {canManageLifecycle && nextLifecycleAction && onTransitionStatus && (
+                <button
+                  type="button"
+                  disabled={updatingStatus}
+                  onClick={() => onTransitionStatus(nextLifecycleAction)}
+                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold shadow-xs transition disabled:opacity-60 cursor-pointer ${nextLifecycleAction.buttonClasses}`}
+                >
+                  {updatingStatus ? (
+                    <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                  ) : (
+                    <LifecycleActionIcon kind={nextLifecycleAction.iconKind} className="h-3.5 w-3.5" />
+                  )}
+                  <span>{updatingStatus ? 'Updating...' : nextLifecycleAction.label}</span>
+                </button>
               )}
               {allTournaments.length > 1 && onSwitchTournament && (
                 <TournamentSelect
@@ -109,37 +124,37 @@ export function TournamentHeader({
           </div>
 
           {/* Competition Identity Block */}
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div className="flex min-w-0 items-start gap-3.5 sm:items-center sm:gap-4">
+          <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+            <div className="flex min-w-0 items-start gap-3 sm:items-center sm:gap-4">
               <div className="shrink-0 rounded-2xl border border-white/15 bg-white/5 p-1.5 shadow-lg">
-                <CompetitionCrest themeId={theme.id} className="h-12 w-12 sm:h-16 sm:w-16" />
+                <CompetitionCrest themeId={theme.id} className="h-11 w-11 sm:h-16 sm:w-16" />
               </div>
 
               <div className="min-w-0 space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   <span
-                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${theme.badgeClasses}`}
+                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider sm:text-[11px] ${theme.badgeClasses}`}
                   >
                     {theme.competitionLabel}
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusInfo.classes}`}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold sm:text-[11px] ${statusInfo.classes}`}
                   >
                     <span className={`h-1.5 w-1.5 rounded-full ${statusInfo.dot}`} />
                     {statusInfo.label}
                   </span>
                   {tournament.activeMarketType && (
-                    <span className="inline-flex items-center rounded-full border border-amber-300/60 bg-amber-400/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-100">
+                    <span className="inline-flex items-center rounded-full border border-amber-300/60 bg-amber-400/20 px-2.5 py-0.5 text-[10px] font-semibold text-amber-100 sm:text-[11px]">
                       {tournament.activeMarketType.replace('_', ' ')} Open
                     </span>
                   )}
                 </div>
 
-                <h2 className="break-words text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+                <h2 className="break-words text-xl font-extrabold tracking-tight text-white sm:text-3xl">
                   {tournament.name}
                 </h2>
 
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#94B4C1]">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#94B4C1] sm:gap-x-3">
                   <span className="font-semibold text-[#EAE0CF]">{tournament.campus} Campus</span>
                   <span aria-hidden="true">&bull;</span>
                   <span>{theme.subtitle}</span>
@@ -156,7 +171,7 @@ export function TournamentHeader({
             </div>
 
             {/* Compact Broadcast Stat Strip */}
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 md:grid-cols-2 lg:grid-cols-4 md:shrink-0">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-2.5 xl:w-auto xl:shrink-0 xl:grid-cols-2 2xl:grid-cols-4">
               <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 backdrop-blur-xs">
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-[#94B4C1]">
                   Clubs
@@ -212,13 +227,14 @@ export function TournamentHeader({
               </div>
             </div>
           </div>
+          </div>
         </div>
-      </div>
+      </section>
 
-      {/* Responsive Competition Navigation Bar */}
+      {/* Sticky Full-Width Competition Navigation Bar */}
       <nav
         aria-label="Tournament sections"
-        className="border-t border-slate-200 bg-slate-50/90 px-3 py-2.5 sm:px-6"
+        className="sticky top-14 z-20 w-full border-b border-slate-200 bg-white/95 px-3.5 py-2.5 shadow-2xs backdrop-blur-md sm:px-6 lg:px-10 xl:px-12"
       >
         <div
           role="tablist"
@@ -256,6 +272,6 @@ export function TournamentHeader({
           })}
         </div>
       </nav>
-    </section>
+    </>
   );
 }

@@ -7,6 +7,7 @@ export function Button({
   onClick,
   className = '',
   children,
+  ...rest
 }) {
   const variants = {
     primary:
@@ -33,6 +34,7 @@ export function Button({
       onClick={onClick}
       disabled={disabled || loading}
       className={`inline-flex w-full items-center justify-center gap-2 rounded-lg font-medium tracking-tight transition-colors focus-visible:outline-none focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-55 ${variants[variant]} ${sizes[size]} ${className}`}
+      {...rest}
     >
       {loading && (
         <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />

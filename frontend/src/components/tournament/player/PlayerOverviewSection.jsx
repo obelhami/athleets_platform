@@ -1,8 +1,16 @@
+import { useMemo } from 'react';
 import { Button } from '../../Button';
 import { formatCompetitionDate, getStatusBadgeStyle } from '../../../utils/tournamentTheme';
+import { resolveTournamentKnockoutState } from '../../../utils/knockoutBracket';
 import { GroupStandingsSection } from '../GroupStandingsSection';
+import { KnockoutBracketTab } from '../KnockoutBracketTab';
 import { LeagueStandingsCard } from '../LeagueStandingsCard';
+import { LeagueWinnersPodium } from '../LeagueWinnersPodium';
+import { TournamentMarketBanner } from '../TournamentMarketBanner';
 import { PlayerAvatar, TeamCrest } from '../TournamentVisuals';
+import { FootballPlayerCard } from '../FootballPlayerCard';
+
+const CARD_THEME_ORDER = { legend: 0, special: 1, elite: 2 };
 
 export function PlayerOverviewSection({
   tournament,
@@ -27,11 +35,50 @@ export function PlayerOverviewSection({
   onSelectTab,
   onInspectTeam,
   onOpenPlayer,
+  playerStatsById = {},
+  playerCardThemesById = {},
 }) {
   const isLeague = tournament.format === 'LIGA';
+  const knockoutState = useMemo(
+    () =>
+      isLeague
+        ? null
+        : resolveTournamentKnockoutState(tournament, groups, teams, matches),
+    [isLeague, tournament, groups, teams, matches]
+  );
   const statusInfo = getStatusBadgeStyle(tournament.status);
   const dbTeamsCount = tournament._count?.teams ?? teams.length;
   const dbMatchesCount = tournament._count?.matches ?? matches.length;
+
+  // Map real user profiles (including 42 Intra avatarUrl) from loaded tournament teams
+  const realUserById = new Map();
+  const galleryPlayers = [];
+  for (const team of teams || []) {
+    for (const member of team.members || []) {
+      const u = member.user;
+      const uid = u?.id || member.userId;
+      if (u?.id) realUserById.set(u.id, u);
+      if (uid && !galleryPlayers.some((item) => item.uid === uid)) {
+        const cardTheme = playerCardThemesById[uid] || 'elite';
+        galleryPlayers.push({
+          uid,
+          user: u,
+          role: member.role,
+          team,
+          teamName: team.name,
+          joinedAt: member.joinedAt,
+          stats: playerStatsById[uid] || null,
+          cardTheme,
+        });
+      }
+    }
+  }
+  galleryPlayers.sort((a, b) => {
+    const orderDiff =
+      (CARD_THEME_ORDER[a.cardTheme] ?? 2) - (CARD_THEME_ORDER[b.cardTheme] ?? 2);
+    if (orderDiff !== 0) return orderDiff;
+    return (b.stats?.goals ?? 0) - (a.stats?.goals ?? 0);
+  });
 
   const roadmapStages =
     tournament.format === 'GROUPS'
@@ -41,20 +88,30 @@ export function PlayerOverviewSection({
             label: 'Club Registration',
             detail: `${dbTeamsCount} / ${tournament.teamCount} clubs registered`,
             active: tournament.status === 'REGISTRATION',
-            done: tournament.status === 'ONGOING' || tournament.status === 'COMPLETED',
+            done: ['READY_TO_START', 'ONGOING', 'COMPLETED'].includes(tournament.status),
+          },
+          {
+            id: 'ready',
+            label: 'Ready to Start',
+            detail:
+              tournament.status === 'READY_TO_START'
+                ? 'Registration closed · Awaiting kickoff'
+                : 'Rosters & groups finalized',
+            active: tournament.status === 'READY_TO_START',
+            done: ['ONGOING', 'COMPLETED'].includes(tournament.status),
           },
           {
             id: 'groups',
-            label: 'Group Stage',
-            detail: `${tournament.groupCount || '—'} groups · ${tournament.leagueLegs} leg${tournament.leagueLegs > 1 ? 's' : ''}`,
+            label: 'In Progress',
+            detail: `${tournament.groupCount || '—'} groups · Top ${tournament.qualifiersCount} advance`,
             active: tournament.status === 'ONGOING',
             done: tournament.status === 'COMPLETED',
           },
           {
-            id: 'knockout',
-            label: 'Knockout Finals',
-            detail: `Top ${tournament.qualifiersCount} advance · ${tournament.bracketLegs} leg${tournament.bracketLegs > 1 ? 's' : ''}`,
-            active: false,
+            id: 'completed',
+            label: 'Completed',
+            detail: tournament.status === 'COMPLETED' ? 'Competition concluded' : 'Final standings & results',
+            active: tournament.status === 'COMPLETED',
             done: tournament.status === 'COMPLETED',
           },
         ]
@@ -64,18 +121,28 @@ export function PlayerOverviewSection({
             label: 'Club Registration',
             detail: `${dbTeamsCount} / ${tournament.teamCount} clubs registered`,
             active: tournament.status === 'REGISTRATION',
-            done: tournament.status === 'ONGOING' || tournament.status === 'COMPLETED',
+            done: ['READY_TO_START', 'ONGOING', 'COMPLETED'].includes(tournament.status),
+          },
+          {
+            id: 'ready',
+            label: 'Ready to Start',
+            detail:
+              tournament.status === 'READY_TO_START'
+                ? 'Registration closed · Awaiting kickoff'
+                : 'League clubs confirmed',
+            active: tournament.status === 'READY_TO_START',
+            done: ['ONGOING', 'COMPLETED'].includes(tournament.status),
           },
           {
             id: 'league',
-            label: 'League Division',
+            label: 'In Progress',
             detail: `Round-robin · ${tournament.leagueLegs} leg${tournament.leagueLegs > 1 ? 's' : ''}`,
             active: tournament.status === 'ONGOING',
             done: tournament.status === 'COMPLETED',
           },
           {
             id: 'champion',
-            label: 'Championship Finish',
+            label: 'Completed',
             detail: tournament.status === 'COMPLETED' ? 'Competition concluded' : 'Season title decided',
             active: tournament.status === 'COMPLETED',
             done: tournament.status === 'COMPLETED',
@@ -116,7 +183,18 @@ export function PlayerOverviewSection({
           )}
 
           <div className="mt-4 space-y-3">
-            {pendingInvites.map((invite) => (
+            {pendingInvites.map((invite) => {
+              const inviterProfile = invite.invitedBy
+                ? {
+                    ...invite.invitedBy,
+                    avatarUrl:
+                      invite.invitedBy.avatarUrl ||
+                      realUserById.get(invite.invitedBy.id)?.avatarUrl ||
+                      null,
+                  }
+                : null;
+
+              return (
               <div
                 key={invite.id}
                 className="flex flex-col justify-between gap-3 rounded-xl border border-white/15 bg-white/5 p-3.5 sm:flex-row sm:items-center"
@@ -127,14 +205,20 @@ export function PlayerOverviewSection({
                     <p className="truncate text-sm font-extrabold text-white">
                       {invite.team?.name || 'Club Invitation'}
                     </p>
-                    <p className="truncate text-xs text-[#94B4C1]">
-                      Invited by{' '}
-                      {invite.invitedBy
-                        ? `${invite.invitedBy.firstName} ${invite.invitedBy.lastName}${
-                            invite.invitedBy.intraLogin ? ` (@${invite.invitedBy.intraLogin})` : ''
-                          }`
-                        : 'Team Captain'}
-                    </p>
+                    <div className="mt-1 flex items-center gap-1.5 text-xs text-[#94B4C1]">
+                      {inviterProfile && (
+                        <PlayerAvatar key={inviterProfile.id} player={inviterProfile} size="xs" />
+                      )}
+                      <p className="truncate">
+                        Invited by{' '}
+                        {inviterProfile
+                          ? `${inviterProfile.firstName || ''} ${inviterProfile.lastName || ''}`.trim() ||
+                            inviterProfile.intraLogin ||
+                            'Team Captain'
+                          : 'Team Captain'}
+                        {inviterProfile?.intraLogin ? ` (@${inviterProfile.intraLogin})` : ''}
+                      </p>
+                    </div>
                   </div>
                 </div>
                 <div className="flex flex-col gap-2 min-[360px]:flex-row sm:shrink-0">
@@ -158,9 +242,19 @@ export function PlayerOverviewSection({
                   </Button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
+      )}
+
+      {/* Read-only Tournament Market Banner for Confirmed Participants (Players & Captains) */}
+      {myTeam && (
+        <TournamentMarketBanner
+          tournament={tournament}
+          canManage={false}
+          enabled={Boolean(myTeam && tournament?.id)}
+        />
       )}
 
       {/* Competition Progression Roadmap */}
@@ -182,7 +276,7 @@ export function PlayerOverviewSection({
           </span>
         </div>
 
-        <div className="grid gap-3 p-5 md:grid-cols-3">
+        <div className="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-4">
           {roadmapStages.map((stage, index) => (
             <div
               key={stage.id}
@@ -376,22 +470,79 @@ export function PlayerOverviewSection({
         </section>
       </div>
 
-      {/* Single League Leaderboard (Always visible for LIGA — includes all League teams) */}
-      {isLeague && (
-        <LeagueStandingsCard
-          tournament={tournament}
-          theme={theme}
-          teams={teams}
-          matches={matches}
-          loading={loadingTeams}
-          error={teamsError}
-          onRetry={onRetry}
-          myTeamId={myTeam?.id || ''}
-          onSelectTeam={onInspectTeam}
-        />
+      {/* Tournament Player Cards Gallery (Compact Collectible Cards — Click to Expand) */}
+      {galleryPlayers.length > 0 && (
+        <section
+          data-testid="overview-player-cards-gallery"
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
+                Collectible Roster Gallery
+              </p>
+              <h3 className="mt-0.5 text-lg font-extrabold tracking-tight text-[#213448]">
+                Tournament Players ({galleryPlayers.length})
+              </h3>
+              <p className="mt-0.5 text-xs text-[#547792]">
+                Click any card to open the full collectible player card and real tournament stats.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectTab('teams')}
+              className="text-xs font-bold text-[#547792] transition hover:text-[#213448]"
+            >
+              Browse clubs &rarr;
+            </button>
+          </div>
+
+          <div className="mt-5 grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+            {galleryPlayers.slice(0, 12).map((entry) => (
+              <FootballPlayerCard
+                key={entry.uid}
+                variant="gallery"
+                theme={entry.cardTheme}
+                player={entry.user}
+                role={entry.role}
+                team={entry.team}
+                teamName={entry.teamName}
+                stats={entry.stats}
+                testId={`overview-gallery-card-${entry.uid}`}
+                onClick={() => onOpenPlayer(entry)}
+              />
+            ))}
+          </div>
+        </section>
       )}
 
-      {/* Group Standings (Always visible for GROUPS — read-only independent table per group) */}
+      {/* Single League Winners Podium + Full Leaderboard (Always visible for LIGA) */}
+      {isLeague && (
+        <div className="space-y-6">
+          <LeagueWinnersPodium
+            tournament={tournament}
+            teams={teams}
+            matches={matches}
+            myTeamId={myTeam?.id || ''}
+            loading={loadingTeams && teams.length === 0}
+            onSelectTeam={onInspectTeam}
+          />
+          <LeagueStandingsCard
+            tournament={tournament}
+            theme={theme}
+            teams={teams}
+            matches={matches}
+            loading={loadingTeams}
+            error={teamsError}
+            onRetry={onRetry}
+            myTeamId={myTeam?.id || ''}
+            onSelectTeam={onInspectTeam}
+            highlightTopThree
+          />
+        </div>
+      )}
+
+      {/* Group Standings (Always visible for GROUPS — clean tables without group podiums on Overview) */}
       {!isLeague && (
         <GroupStandingsSection
           tournament={tournament}
@@ -407,6 +558,26 @@ export function PlayerOverviewSection({
           matchesError={matchesError}
           onRetryMatches={onRetry}
           onSelectTeam={onInspectTeam}
+          showGroupPodiums={false}
+        />
+      )}
+
+      {/* Automatic Read-Only Knockout Bracket (Appears immediately once Group Stage completes or real knockout fixtures exist) */}
+      {!isLeague && knockoutState?.shouldAutoDisplayOnOverview && (
+        <KnockoutBracketTab
+          embedded
+          tournament={tournament}
+          groups={groups}
+          teams={teams}
+          matches={matches}
+          loadingMatches={loadingMatches}
+          matchesError={matchesError}
+          onRetryMatches={onRetry}
+          loadingGroups={loadingGroups}
+          myTeamId={myTeam?.id || ''}
+          isOrganizer={false}
+          onGoToGroups={() => onSelectTab('groups')}
+          onOpenFullKnockout={() => onSelectTab('knockout')}
         />
       )}
     </div>

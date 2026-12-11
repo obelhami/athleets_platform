@@ -81,7 +81,7 @@ export async function getTournaments(req, res) {
             }
             where = {
                 campus: req.user.campus,
-                status: { in: ['REGISTRATION', 'ONGOING', 'COMPLETED'] },
+                status: { in: ['REGISTRATION', 'READY_TO_START', 'ONGOING', 'COMPLETED'] },
             };
         }
 
@@ -129,7 +129,7 @@ function canViewTournament(user, tournament) {
         return (
             Boolean(user.campus) &&
             tournament.campus === user.campus &&
-            ['REGISTRATION', 'ONGOING', 'COMPLETED'].includes(tournament.status)
+            ['REGISTRATION', 'READY_TO_START', 'ONGOING', 'COMPLETED'].includes(tournament.status)
         );
     }
     return false;
@@ -740,6 +740,39 @@ export async function createTournament(req, res) {
     }
 }
 
+function validateLogoUrl(rawLogoUrl) {
+	if (rawLogoUrl === undefined || rawLogoUrl === null || rawLogoUrl === '') {
+		return { value: null };
+	}
+	if (typeof rawLogoUrl !== 'string') {
+		return { error: 'logoUrl must be a valid HTTPS URL.' };
+	}
+	const trimmed = rawLogoUrl.trim();
+	if (!trimmed) {
+		return { value: null };
+	}
+	if (trimmed.length > 500) {
+		return { error: 'logoUrl must not exceed 500 characters.' };
+	}
+	try {
+		const parsed = new URL(trimmed);
+		if (parsed.protocol !== 'https:') {
+			return { error: 'logoUrl must use the https:// protocol.' };
+		}
+		return { value: parsed.toString() };
+	} catch {
+		return { error: 'logoUrl must be a valid https:// URL.' };
+	}
+}
+
+function getTournamentLockKey(tournamentId) {
+	let hash = 0;
+	for (let i = 0; i < tournamentId.length; i += 1) {
+		hash = (hash * 31 + tournamentId.charCodeAt(i)) | 0;
+	}
+	return 730000 + Math.abs(hash % 1000000);
+}
+
 /**
  * POST /api/tournaments/:tournamentId/teams
  * BDS creates a team inside their tournament and optionally assigns its captain in the same request.
@@ -747,17 +780,32 @@ export async function createTournament(req, res) {
  */
 export async function createTournamentTeam(req, res) {
 	try {
-		console.log('team ---> ', req.params);
-		const { tournamentId } = req.params;
-		const { name, logoUrl = null, captainUserId = null } = req.body;
+		const tournamentId = validateTournamentIdParam(req.params.tournamentId);
+		if (!tournamentId) {
+			return res.status(400).json({ message: 'Invalid tournament ID.' });
+		}
 
-		if (!name || !name.trim()) {
-			return res.status(400).json({ message: 'Team name is required' });
+		const { name, logoUrl = null, captainUserId = null } = req.body || {};
+
+		if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 80) {
+			return res.status(400).json({ message: 'Team name must be between 2 and 80 characters.' });
+		}
+
+		const logoCheck = validateLogoUrl(logoUrl);
+		if (logoCheck.error) {
+			return res.status(400).json({ message: logoCheck.error });
+		}
+
+		let cleanCaptainId = null;
+		if (captainUserId !== null && captainUserId !== undefined && captainUserId !== '') {
+			cleanCaptainId = validateTournamentIdParam(captainUserId);
+			if (!cleanCaptainId) {
+				return res.status(400).json({ message: 'Invalid captainUserId.' });
+			}
 		}
 
 		const tournament = await prisma.tournament.findUnique({
 			where: { id: tournamentId },
-			include: { _count: { select: { teams: true } } },
 		});
 
 		if (!tournament) {
@@ -775,15 +823,9 @@ export async function createTournamentTeam(req, res) {
 			return res.status(400).json({ message: 'Cannot add teams once the tournament has started' });
 		}
 
-		if (tournament._count.teams >= tournament.teamCount) {
-			return res.status(400).json({
-				message: `Maximum team limit (${tournament.teamCount}) reached for this tournament`,
-			});
-		}
-
 		// Validate captain if provided during team creation
-		if (captainUserId) {
-			const candidate = await prisma.user.findUnique({ where: { id: captainUserId } });
+		if (cleanCaptainId) {
+			const candidate = await prisma.user.findUnique({ where: { id: cleanCaptainId } });
 			if (!candidate || candidate.role !== 'PLAYER' || candidate.status !== 'ACTIVE') {
 				return res.status(404).json({ message: 'Captain candidate not found or inactive' });
 			}
@@ -795,7 +837,7 @@ export async function createTournamentTeam(req, res) {
 
 			const existingMembership = await prisma.teamMember.findUnique({
 				where: {
-					tournamentId_userId: { tournamentId, userId: captainUserId },
+					tournamentId_userId: { tournamentId, userId: cleanCaptainId },
 				},
 			});
 			if (existingMembership) {
@@ -805,7 +847,15 @@ export async function createTournamentTeam(req, res) {
 			}
 		}
 
+		const lockKey = getTournamentLockKey(tournamentId);
 		const team = await prisma.$transaction(async (tx) => {
+			await tx.$executeRaw`SELECT pg_advisory_xact_lock(${lockKey})`;
+
+			const currentTeamCount = await tx.team.count({ where: { tournamentId } });
+			if (currentTeamCount >= tournament.teamCount) {
+				throw new Error('TEAM_LIMIT_REACHED');
+			}
+
 			let leagueGroupId = null;
 			if (tournament.format === 'LIGA') {
 				const leagueGroup = await ensureLeagueGroup(tx, tournament.id);
@@ -814,19 +864,19 @@ export async function createTournamentTeam(req, res) {
 			const createdTeam = await tx.team.create({
 				data: {
 					name: name.trim(),
-					logoUrl,
+					logoUrl: logoCheck.value,
 					tournamentId,
 					...(leagueGroupId ? { groupId: leagueGroupId } : {}),
 				},
 			});
 
-			if (captainUserId) {
+			if (cleanCaptainId) {
 				await tx.teamMember.create({
 					data: {
 						role: 'CAPTAIN',
 						tournamentId,
 						teamId: createdTeam.id,
-						userId: captainUserId,
+						userId: cleanCaptainId,
 					},
 				});
 			}
@@ -857,10 +907,15 @@ export async function createTournamentTeam(req, res) {
 			team,
 		});
 	} catch (error) {
+		if (error.message === 'TEAM_LIMIT_REACHED') {
+			return res.status(400).json({
+				message: 'Maximum team limit reached for this tournament.',
+			});
+		}
 		if (error.code === 'P2002') {
 			return res.status(409).json({ message: 'A team with this name already exists in the tournament' });
 		}
-		console.error('Create team error:', error);
+		console.error('Create team error:', error?.message || error);
 		return res.status(500).json({ message: 'Internal server error' });
 	}
 }
@@ -990,6 +1045,251 @@ export async function assignTeamCaptain(req, res) {
 		}
 		console.error('Assign captain error:', error);
 		return res.status(500).json({ message: 'Internal server error' });
+	}
+}
+
+const ALLOWED_TOURNAMENT_STATUS_TRANSITIONS = {
+	REGISTRATION: ['READY_TO_START'],
+	READY_TO_START: ['ONGOING'],
+	ONGOING: ['COMPLETED'],
+	COMPLETED: [],
+	CANCELLED: [],
+};
+
+const VALID_TOURNAMENT_STATUSES = [
+	'REGISTRATION',
+	'READY_TO_START',
+	'ONGOING',
+	'COMPLETED',
+	'CANCELLED',
+];
+
+const STATUS_TRANSITION_MESSAGES = {
+	READY_TO_START: 'Registration is now closed. The tournament is ready to start.',
+	ONGOING: 'Tournament started successfully.',
+	COMPLETED: 'Tournament marked as completed.',
+};
+
+/**
+ * PATCH /api/tournaments/:tournamentId/status
+ * Transitions a tournament through its lifecycle:
+ * REGISTRATION -> READY_TO_START -> ONGOING -> COMPLETED
+ * Only SUPER_USER or the tournament's owning campus BDS may update status.
+ */
+export async function updateTournamentStatus(req, res) {
+	try {
+		const tournamentId = validateTournamentIdParam(req.params.tournamentId);
+		if (!tournamentId) {
+			return res.status(400).json({ message: 'Invalid tournament ID.' });
+		}
+
+		const nextStatus = typeof req.body?.status === 'string' ? req.body.status.trim().toUpperCase() : '';
+		if (!VALID_TOURNAMENT_STATUSES.includes(nextStatus)) {
+			return res.status(400).json({
+				message: `Invalid tournament status. Expected one of: ${VALID_TOURNAMENT_STATUSES.join(', ')}.`,
+			});
+		}
+
+		const tournament = await prisma.tournament.findUnique({
+			where: { id: tournamentId },
+		});
+
+		if (!tournament) {
+			return res.status(404).json({ message: 'Tournament not found.' });
+		}
+
+		if (req.user.role === 'BDS') {
+			if (tournament.bdsId !== req.user.id || tournament.campus !== req.user.campus) {
+				return res.status(403).json({
+					message: 'You are not authorized to update the status of this tournament.',
+				});
+			}
+		} else if (req.user.role !== 'SUPER_USER') {
+			return res.status(403).json({
+				message: 'Only BDS or SUPER_USER administrators can update tournament status.',
+			});
+		}
+
+		if (tournament.status === nextStatus) {
+			return res.status(400).json({
+				message: `Tournament is already in ${nextStatus} status.`,
+			});
+		}
+
+		const allowedNext = ALLOWED_TOURNAMENT_STATUS_TRANSITIONS[tournament.status] || [];
+		if (!allowedNext.includes(nextStatus)) {
+			return res.status(400).json({
+				message: `Invalid status transition from ${tournament.status} to ${nextStatus}. Allowed next status: ${
+					allowedNext.length > 0 ? allowedNext.join(', ') : 'none'
+				}.`,
+			});
+		}
+
+		const txResult = await prisma.$transaction(async (tx) => {
+			const currentTournament = await tx.tournament.findUnique({
+				where: { id: tournamentId },
+			});
+
+			if (!currentTournament) {
+				return { error: { status: 404, body: { message: 'Tournament not found.' } } };
+			}
+
+			if (currentTournament.status === nextStatus) {
+				return {
+					error: {
+						status: 400,
+						body: { message: `Tournament is already in ${nextStatus} status.` },
+					},
+				};
+			}
+
+			const txAllowedNext = ALLOWED_TOURNAMENT_STATUS_TRANSITIONS[currentTournament.status] || [];
+			if (!txAllowedNext.includes(nextStatus)) {
+				return {
+					error: {
+						status: 400,
+						body: {
+							message: `Invalid status transition from ${currentTournament.status} to ${nextStatus}. Allowed next status: ${
+								txAllowedNext.length > 0 ? txAllowedNext.join(', ') : 'none'
+							}.`,
+						},
+					},
+				};
+			}
+
+			// Enforce exact team count and confirmed roster size before closing registration
+			if (currentTournament.status === 'REGISTRATION' && nextStatus === 'READY_TO_START') {
+				const teams = await tx.team.findMany({
+					where: { tournamentId },
+					orderBy: { name: 'asc' },
+					select: {
+						id: true,
+						name: true,
+						members: {
+							select: { userId: true },
+						},
+					},
+				});
+
+				const expectedTeamCount = currentTournament.teamCount;
+				const actualTeamCount = teams.length;
+				const teamCountValid = actualTeamCount === expectedTeamCount;
+
+				const minPlayers = Number.isInteger(currentTournament.minPlayersPerTeam)
+					? currentTournament.minPlayersPerTeam
+					: 5;
+				const maxPlayers = Number.isInteger(currentTournament.maxPlayersPerTeam)
+					? currentTournament.maxPlayersPerTeam
+					: 10;
+
+				const invalidTeams = [];
+				for (const team of teams) {
+					// Count distinct confirmed TeamMember records only (captain is included once; pending TeamInvites excluded)
+					const confirmedPlayerCount = new Set(
+						(team.members || []).map((member) => member.userId).filter(Boolean)
+					).size;
+
+					if (confirmedPlayerCount < minPlayers || confirmedPlayerCount > maxPlayers) {
+						invalidTeams.push({
+							teamId: team.id,
+							teamName: team.name,
+							currentPlayerCount: confirmedPlayerCount,
+							minPlayersPerTeam: minPlayers,
+							maxPlayersPerTeam: maxPlayers,
+							issue: confirmedPlayerCount < minPlayers ? 'TOO_FEW_PLAYERS' : 'TOO_MANY_PLAYERS',
+							difference:
+								confirmedPlayerCount < minPlayers
+									? minPlayers - confirmedPlayerCount
+									: confirmedPlayerCount - maxPlayers,
+						});
+					}
+				}
+
+				if (!teamCountValid || invalidTeams.length > 0) {
+					let message;
+					if (!teamCountValid && invalidTeams.length > 0) {
+						message = `Registration cannot be closed: the tournament requires ${expectedTeamCount} teams (currently has ${actualTeamCount}), and ${invalidTeams.length} team${invalidTeams.length === 1 ? '' : 's'} do not meet the ${minPlayers}–${maxPlayers} player roster requirement.`;
+					} else if (!teamCountValid) {
+						message = `The tournament requires ${expectedTeamCount} teams, but currently has ${actualTeamCount}.`;
+					} else {
+						message = 'Registration cannot be closed because some teams do not meet the roster requirements.';
+					}
+
+					return {
+						error: {
+							status: 400,
+							body: {
+								message,
+								code: 'REGISTRATION_CLOSE_VALIDATION_FAILED',
+								details: {
+									expectedTeamCount,
+									actualTeamCount,
+									teamCountValid,
+									minPlayersPerTeam: minPlayers,
+									maxPlayersPerTeam: maxPlayers,
+									invalidTeams,
+								},
+							},
+						},
+					};
+				}
+
+				await tx.teamInvite.updateMany({
+					where: { tournamentId, status: 'PENDING', marketType: null },
+					data: { status: 'EXPIRED' },
+				});
+			} else if (nextStatus === 'COMPLETED') {
+				await tx.teamInvite.updateMany({
+					where: { tournamentId, status: 'PENDING' },
+					data: { status: 'EXPIRED' },
+				});
+			}
+
+			const updated = await tx.tournament.update({
+				where: { id: tournamentId },
+				data: {
+					status: nextStatus,
+					...(nextStatus === 'COMPLETED'
+						? {
+								activeMarketType: null,
+								marketOpenedAt: null,
+								marketClosesAt: null,
+							}
+						: {}),
+				},
+				include: {
+					bds: {
+						select: {
+							id: true,
+							firstName: true,
+							lastName: true,
+							email: true,
+							campus: true,
+						},
+					},
+					_count: {
+						select: {
+							teams: true,
+							matches: true,
+						},
+					},
+				},
+			});
+
+			return { tournament: updated };
+		});
+
+		if (txResult.error) {
+			return res.status(txResult.error.status).json(txResult.error.body);
+		}
+
+		return res.status(200).json({
+			message: STATUS_TRANSITION_MESSAGES[nextStatus] || `Tournament status updated to ${nextStatus}.`,
+			tournament: txResult.tournament,
+		});
+	} catch (error) {
+		console.error('Update tournament status error:', error);
+		return res.status(500).json({ message: 'Failed to update tournament status.' });
 	}
 }
 

@@ -1,8 +1,17 @@
+import { useMemo } from 'react';
 import { Button } from '../Button';
 import { formatCompetitionDate, getStatusBadgeStyle } from '../../utils/tournamentTheme';
+import { resolveTournamentKnockoutState } from '../../utils/knockoutBracket';
 import { GroupStandingsSection } from './GroupStandingsSection';
+import { KnockoutBracketTab } from './KnockoutBracketTab';
 import { LeagueStandingsCard } from './LeagueStandingsCard';
+import { LeagueWinnersPodium } from './LeagueWinnersPodium';
+import { TournamentLifecyclePanel } from './TournamentLifecyclePanel';
+import { TournamentMarketBanner } from './TournamentMarketBanner';
 import { PlayerAvatar, TeamCrest } from './TournamentVisuals';
+import { FootballPlayerCard } from './FootballPlayerCard';
+
+const CARD_THEME_ORDER = { legend: 0, special: 1, elite: 2 };
 
 function getTeamCaptain(team) {
   return (team?.members || []).find((m) => m.role === 'CAPTAIN') || null;
@@ -21,12 +30,24 @@ export function OverviewTab({
   matchesError = '',
   onRetryMatches,
   isOrganizer,
+  canManageLifecycle = false,
+  updatingStatus = false,
+  onTransitionStatus,
   captainTeam,
   onSelectTab,
   onSelectTeamRoster,
   onOpenPlayer,
+  playerStatsById = {},
+  playerCardThemesById = {},
 }) {
   const isLeague = tournament.format === 'LIGA';
+  const knockoutState = useMemo(
+    () =>
+      isLeague
+        ? null
+        : resolveTournamentKnockoutState(tournament, groups, teams, matches),
+    [isLeague, tournament, groups, teams, matches]
+  );
   const hasMatches = matches.length > 0 || (tournament._count?.matches ?? 0) > 0;
   const statusInfo = getStatusBadgeStyle(tournament.status);
   const readyTeamsCount = teams.filter(
@@ -37,8 +58,50 @@ export function OverviewTab({
     0
   );
 
+  // Build compact collectible card gallery entries (real tournament players, LEGEND -> SPECIAL -> ELITE)
+  const galleryPlayers = [];
+  const seenPlayerIds = new Set();
+  for (const team of teams || []) {
+    for (const member of team.members || []) {
+      const p = member.user;
+      const uid = p?.id || member.userId;
+      if (!uid || seenPlayerIds.has(uid)) continue;
+      seenPlayerIds.add(uid);
+      const cardTheme = playerCardThemesById[uid] || 'elite';
+      galleryPlayers.push({
+        uid,
+        user: p,
+        role: member.role,
+        team,
+        teamName: team.name,
+        joinedAt: member.joinedAt,
+        stats: playerStatsById[uid] || null,
+        cardTheme,
+      });
+    }
+  }
+  galleryPlayers.sort((a, b) => {
+    const orderDiff =
+      (CARD_THEME_ORDER[a.cardTheme] ?? 2) - (CARD_THEME_ORDER[b.cardTheme] ?? 2);
+    if (orderDiff !== 0) return orderDiff;
+    return (b.stats?.goals ?? 0) - (a.stats?.goals ?? 0);
+  });
+
   return (
     <div className="space-y-6">
+      <TournamentLifecyclePanel
+        tournament={tournament}
+        canManageLifecycle={canManageLifecycle}
+        updatingStatus={updatingStatus}
+        onTransitionStatus={onTransitionStatus}
+      />
+
+      <TournamentMarketBanner
+        tournament={tournament}
+        canManage={canManageLifecycle}
+        enabled={Boolean(tournament?.id)}
+      />
+
       {/* Competition Key Metrics */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
@@ -100,6 +163,32 @@ export function OverviewTab({
           </p>
         </div>
       </div>
+
+      {/* League Winners Podium + Full Standings Table (Near top of League Overview) */}
+      {isLeague && (
+        <div className="space-y-6">
+          <LeagueWinnersPodium
+            tournament={tournament}
+            teams={teams}
+            matches={matches}
+            myTeamId={captainTeam?.id || ''}
+            loading={loadingMatches && matches.length === 0 && teams.length === 0}
+            onSelectTeam={onSelectTeamRoster}
+          />
+          <LeagueStandingsCard
+            tournament={tournament}
+            theme={theme}
+            teams={teams}
+            matches={matches}
+            myTeamId={captainTeam?.id || ''}
+            loading={loadingMatches && matches.length === 0 && teams.length === 0}
+            matchesError={matchesError}
+            onRetryMatches={onRetryMatches}
+            onSelectTeam={onSelectTeamRoster}
+            highlightTopThree
+          />
+        </div>
+      )}
 
       {/* Format Rules & Officials */}
       <div className="grid gap-5 lg:grid-cols-12">
@@ -354,18 +443,7 @@ export function OverviewTab({
         </section>
       )}
 
-      {/* Single League Leaderboard (Always visible for LIGA — includes all League teams) */}
-      {isLeague && (
-        <LeagueStandingsCard
-          tournament={tournament}
-          theme={theme}
-          teams={teams}
-          matches={matches}
-          onSelectTeam={onSelectTeamRoster}
-        />
-      )}
-
-      {/* Group Standings (Always visible for GROUPS — independent table per group) */}
+      {/* Group Standings (Always visible for GROUPS — clean tables without group podiums on Overview) */}
       {!isLeague && (
         <GroupStandingsSection
           tournament={tournament}
@@ -380,7 +458,74 @@ export function OverviewTab({
           matchesError={matchesError}
           onRetryMatches={onRetryMatches}
           onSelectTeam={onSelectTeamRoster}
+          showGroupPodiums={false}
         />
+      )}
+
+      {/* Automatic Knockout Bracket (Appears immediately once Group Stage completes or real knockout fixtures exist) */}
+      {!isLeague && knockoutState?.shouldAutoDisplayOnOverview && (
+        <KnockoutBracketTab
+          embedded
+          tournament={tournament}
+          groups={groups}
+          teams={teams}
+          matches={matches}
+          loadingMatches={loadingMatches}
+          matchesError={matchesError}
+          onRetryMatches={onRetryMatches}
+          loadingGroups={loadingGroups}
+          myTeamId={captainTeam?.id || ''}
+          isOrganizer={isOrganizer}
+          onGoToManagement={isOrganizer ? () => onSelectTab('management') : undefined}
+          onGoToGroups={() => onSelectTab('groups')}
+          onOpenFullKnockout={() => onSelectTab('knockout')}
+        />
+      )}
+
+      {/* Tournament Player Cards Gallery (Compact Collectible Cards — Click to Expand) */}
+      {galleryPlayers.length > 0 && (
+        <section
+          data-testid="overview-player-cards-gallery"
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
+                Collectible Roster Gallery
+              </p>
+              <h3 className="mt-0.5 text-lg font-extrabold tracking-tight text-[#213448]">
+                Tournament Players ({galleryPlayers.length})
+              </h3>
+              <p className="mt-0.5 text-xs text-[#547792]">
+                Click any player card to inspect its full collectible view and tournament stats.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectTab('players')}
+              className="text-xs font-bold text-[#547792] transition hover:text-[#213448]"
+            >
+              View full roster &rarr;
+            </button>
+          </div>
+
+          <div className="mt-5 grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+            {galleryPlayers.slice(0, 12).map((entry) => (
+              <FootballPlayerCard
+                key={entry.uid}
+                variant="gallery"
+                theme={entry.cardTheme}
+                player={entry.user}
+                role={entry.role}
+                team={entry.team}
+                teamName={entry.teamName}
+                stats={entry.stats}
+                testId={`overview-gallery-card-${entry.uid}`}
+                onClick={() => onOpenPlayer(entry)}
+              />
+            ))}
+          </div>
+        </section>
       )}
 
       {/* Participating Clubs Snapshot (Group-based tournaments) */}

@@ -42,6 +42,10 @@ export function canManageTournamentConfig(role) {
   return isTournamentOrganizer(role);
 }
 
+export function canManageMarket(role) {
+  return role === ROLES.SUPER_USER || role === ROLES.BDS;
+}
+
 export function canViewPlayerInvites(role) {
   return role === ROLES.PLAYER;
 }
@@ -111,11 +115,11 @@ export function getDashboardNavItems(role) {
       roles: [ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER],
     },
     {
-      id: 'matches',
-      label: 'Matches',
-      to: '/dashboard/matches',
+      id: 'market',
+      label: 'Market',
+      to: '/dashboard/market',
       end: false,
-      roles: [ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER],
+      roles: [ROLES.SUPER_USER, ROLES.BDS],
     },
     {
       id: 'invites',

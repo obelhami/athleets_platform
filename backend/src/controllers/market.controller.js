@@ -1,26 +1,46 @@
 import { prisma } from '../lib/prisma.js';
+import { getActiveMarketSession } from '../services/marketSessionService.js';
 
 const VALID_MARKETS = ['WINTER_MARKET', 'SUMMER_MARKET'];
 
 /**
  * Helper: Checks whether roster changes / invites are currently allowed for a tournament.
- * Allowed either during DRAFT/REGISTRATION OR while a transfer market window is open.
+ * Allowed only when the tournament is not COMPLETED/CANCELLED AND either:
+ *  - tournament.status === 'REGISTRATION', OR
+ *  - the tournament has an active, non-expired MarketSession (validated via server time), OR
+ *  - legacy ONGOING + activeMarketType window is open and not expired.
  */
-function isRosterWindowOpen(tournament) {
-	if ([ 'REGISTRATION'].includes(tournament.status)) {
-		return { open: true, marketType: null };
+async function isRosterWindowOpen(tournament) {
+	if (tournament.status === 'COMPLETED' || tournament.status === 'CANCELLED') {
+		return {
+			open: false,
+			reason: 'Roster changes are closed because this tournament has ended.',
+		};
+	}
+
+	if (tournament.status === 'REGISTRATION') {
+		return { open: true, marketType: null, marketSessionOpen: false };
+	}
+
+	const { active: activeMarketSession } = await getActiveMarketSession(tournament.id);
+	if (activeMarketSession && activeMarketSession.status === 'OPEN') {
+		return {
+			open: true,
+			marketType: tournament.activeMarketType || null,
+			marketSessionOpen: true,
+		};
 	}
 
 	if (tournament.status === 'ONGOING' && tournament.activeMarketType) {
 		if (tournament.marketClosesAt && new Date() > new Date(tournament.marketClosesAt)) {
 			return { open: false, reason: 'The transfer market window has expired.' };
 		}
-		return { open: true, marketType: tournament.activeMarketType };
+		return { open: true, marketType: tournament.activeMarketType, marketSessionOpen: false };
 	}
 
 	return {
 		open: false,
-		reason: 'Roster changes are closed. Wait for the BDS to open the Winter or Summer Market.',
+		reason: 'Roster changes are closed. Wait for the BDS to open the tournament market.',
 	};
 }
 
@@ -112,10 +132,16 @@ export async function updateTournamentMarket(req, res) {
 export async function sendTeamInvite(req, res) {
 	try {
 		const { tournamentId, teamId } = req.params;
-		const { userId, intraLogin } = req.body;
+		const { userId, intraLogin } = req.body || {};
 
 		if (!userId && !intraLogin) {
 			return res.status(400).json({ message: 'Provide either userId or intraLogin.' });
+		}
+		if (userId !== undefined && typeof userId !== 'string') {
+			return res.status(400).json({ message: 'userId must be a valid string.' });
+		}
+		if (intraLogin !== undefined && typeof intraLogin !== 'string') {
+			return res.status(400).json({ message: 'intraLogin must be a valid string.' });
 		}
 
 		const tournament = await prisma.tournament.findUnique({ where: { id: tournamentId } });
@@ -130,8 +156,8 @@ export async function sendTeamInvite(req, res) {
 			return res.status(404).json({ message: 'Team not found in this tournament.' });
 		}
 
-		// 1. Check if registration or transfer market is open
-		const windowState = isRosterWindowOpen(tournament);
+		// 1. Check if registration or tournament market is open (server time)
+		const windowState = await isRosterWindowOpen(tournament);
 		if (!windowState.open) {
 			return res.status(400).json({ message: windowState.reason });
 		}
@@ -184,7 +210,7 @@ export async function sendTeamInvite(req, res) {
 				});
 			}
 			// During initial REGISTRATION before draw, block poaching from other teams unless market is open
-			if (!windowState.marketType) {
+			if (!windowState.marketType && !windowState.marketSessionOpen) {
 				return res.status(409).json({
 					message: 'Player already belongs to another team. Transfers are only allowed during an open Market.',
 				});
@@ -249,7 +275,7 @@ export async function getMyInvites(req, res) {
 					},
 				},
 				team: { select: { id: true, name: true, logoUrl: true } },
-				invitedBy: { select: { id: true, firstName: true, lastName: true, intraLogin: true } },
+				invitedBy: { select: { id: true, firstName: true, lastName: true, intraLogin: true, avatarUrl: true } },
 			},
 		});
 
@@ -289,7 +315,7 @@ export async function getTeamInvites(req, res) {
 				orderBy: { createdAt: 'desc' },
 				include: {
 					user: { select: { id: true, firstName: true, lastName: true, intraLogin: true, avatarUrl: true } },
-					invitedBy: { select: { id: true, firstName: true, lastName: true, intraLogin: true } },
+					invitedBy: { select: { id: true, firstName: true, lastName: true, intraLogin: true, avatarUrl: true } },
 				},
 			});
 			return res.status(200).json({ invites });
@@ -377,8 +403,8 @@ export async function respondToInvite(req, res) {
 			});
 		}
 
-		// Handle ACCEPT: verify market / registration window is still open
-		const windowState = isRosterWindowOpen(invite.tournament);
+		// Handle ACCEPT: verify market / registration window is still open (server time)
+		const windowState = await isRosterWindowOpen(invite.tournament);
 		if (!windowState.open) {
 			await prisma.teamInvite.update({
 				where: { id: inviteId },

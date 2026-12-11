@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "TournamentStatus" ADD VALUE IF NOT EXISTS 'READY_TO_START';

@@ -1,28 +1,36 @@
 import { prisma } from '../lib/prisma.js';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isValidUuid(val) {
+    return typeof val === 'string' && UUID_REGEX.test(val.trim());
+}
+
 export async function createGroup(req, res) {
     try {
-        const { name, tournamentId } = req.body;
+        const { name, tournamentId } = req.body || {};
 
-        // 1. Validate request
-        if (!name || !tournamentId) {
+        // 1. Validate request types and format
+        if (typeof name !== 'string' || !isValidUuid(tournamentId)) {
             return res.status(400).json({
-                message: 'Group name and tournamentId are required.',
+                message: 'A valid group name and tournamentId are required.',
             });
         }
 
         // 2. Validate group name
         const trimmedName = name.trim();
 
-        if (!trimmedName) {
+        if (!trimmedName || trimmedName.length > 60) {
             return res.status(400).json({
-                message: 'Group name cannot be empty.',
+                message: 'Group name must be between 1 and 60 characters.',
             });
         }
 
+        const cleanTournamentId = tournamentId.trim();
+
         // 3. Check if tournament exists
         const tournament = await prisma.tournament.findUnique({
-            where: { id: tournamentId },
+            where: { id: cleanTournamentId },
         });
 
         if (!tournament) {
@@ -46,12 +54,29 @@ export async function createGroup(req, res) {
             });
         }
 
-        // 4. Create group
-        const group = await prisma.group.create({
-            data: {
-                name: trimmedName,
-                tournamentId,
-            },
+        if (tournament.status !== 'REGISTRATION') {
+            return res.status(400).json({
+                message: 'Groups can only be created while tournament registration is open.',
+            });
+        }
+
+        // 4. Create group atomically while enforcing tournament.groupCount limit
+        const group = await prisma.$transaction(async (tx) => {
+            if (Number.isInteger(tournament.groupCount) && tournament.groupCount > 0) {
+                const existingCount = await tx.group.count({
+                    where: { tournamentId: cleanTournamentId },
+                });
+                if (existingCount >= tournament.groupCount) {
+                    throw new Error('GROUP_LIMIT_REACHED');
+                }
+            }
+
+            return tx.group.create({
+                data: {
+                    name: trimmedName,
+                    tournamentId: cleanTournamentId,
+                },
+            });
         });
 
         // 5. Return response
@@ -61,7 +86,13 @@ export async function createGroup(req, res) {
         });
 
     } catch (error) {
-        console.error('CREATE GROUP ERROR:', error);
+        if (error.message === 'GROUP_LIMIT_REACHED') {
+            return res.status(400).json({
+                message: 'Maximum configured group count has already been reached for this tournament.',
+            });
+        }
+
+        console.error('CREATE GROUP ERROR:', error?.message || error);
 
         // Unique constraint violation
         if (error.code === 'P2002') {
@@ -86,11 +117,11 @@ async function validateGroupAndTeamAccess(groupId, teamId, user) {
     const cleanGroupId = typeof groupId === 'string' ? groupId.trim() : '';
     const cleanTeamId = typeof teamId === 'string' ? teamId.trim() : '';
 
-    if (!cleanGroupId || !cleanTeamId) {
+    if (!isValidUuid(cleanGroupId) || !isValidUuid(cleanTeamId)) {
         return {
             error: {
                 status: 400,
-                message: 'groupId and teamId are required.',
+                message: 'Valid groupId and teamId are required.',
             },
         };
     }
@@ -106,6 +137,7 @@ async function validateGroupAndTeamAccess(groupId, teamId, user) {
                     bdsId: true,
                     campus: true,
                     format: true,
+                    status: true,
                 },
             },
         },
@@ -137,6 +169,15 @@ async function validateGroupAndTeamAccess(groupId, teamId, user) {
             error: {
                 status: 400,
                 message: 'Teams in a League (LIGA) tournament belong directly to the single league and cannot be assigned to groups.',
+            },
+        };
+    }
+
+    if (!['REGISTRATION', 'READY_TO_START'].includes(group.tournament.status)) {
+        return {
+            error: {
+                status: 400,
+                message: 'Group assignments cannot be modified once the tournament is in progress or completed.',
             },
         };
     }

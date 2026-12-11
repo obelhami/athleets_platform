@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getTournamentStatistics } from '../../services/auth';
+import { buildTournamentPlayerCardMeta } from '../../utils/playerCardClassification';
 import { PlayerAvatar } from './TournamentVisuals';
+import { FootballPlayerCard } from './FootballPlayerCard';
 
 function formatPlayerName(player) {
   if (!player) return 'Player';
@@ -64,6 +66,7 @@ export function TournamentStatisticsPanel({ tournamentId, theme }) {
   }
 
   const { overview, topScorers = [], topAssists = [], playerStats = [] } = stats;
+  const { themesById } = buildTournamentPlayerCardMeta(playerStats);
 
   return (
     <div className="space-y-6">
@@ -91,7 +94,7 @@ export function TournamentStatisticsPanel({ tournamentId, theme }) {
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 p-5 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 sm:p-5 xl:grid-cols-5">
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <p className="text-[10px] font-bold uppercase tracking-wider text-[#547792]">
               Total Matches
@@ -150,31 +153,30 @@ export function TournamentStatisticsPanel({ tournamentId, theme }) {
               No goals recorded yet. Scorers from open play and penalties will appear here.
             </div>
           ) : (
-            <ul className="divide-y divide-slate-100 p-4">
+            <ul className="space-y-2.5 p-4">
               {topScorers.slice(0, 10).map((player, index) => (
-                <li
-                  key={player.playerId}
-                  className="flex items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-1"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#213448] text-xs font-extrabold text-[#EAE0CF]">
-                      {index + 1}
-                    </span>
-                    <PlayerAvatar player={player} size="sm" />
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[#213448]">
-                        {formatPlayerName(player)}
-                      </p>
-                      <p className="truncate text-[11px] text-[#547792]">
-                        {player.teamName || 'Club'}
-                        {player.intraLogin ? ` · @${player.intraLogin}` : ''}
-                      </p>
-                    </div>
-                  </div>
-
-                  <span className="shrink-0 rounded-full bg-[#EAE0CF] px-3 py-1 text-xs font-extrabold text-[#213448]">
-                    {player.goals} {player.goals === 1 ? 'Goal' : 'Goals'}
-                  </span>
+                <li key={player.playerId}>
+                  <FootballPlayerCard
+                    variant="compact"
+                    theme={themesById[player.playerId] || 'elite'}
+                    player={player}
+                    role={player.role || null}
+                    teamName={player.teamName || 'Club'}
+                    stats={{
+                      goals: player.goals,
+                      assists: player.assists,
+                      yellowCards: player.yellowCards,
+                      redCards: player.redCards,
+                    }}
+                    badge={
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EAE0CF] px-2.5 py-1 text-xs font-black text-[#213448]">
+                        <span className="text-[10px] opacity-75">#{index + 1}</span>
+                        <span>
+                          {player.goals} {player.goals === 1 ? 'Goal' : 'Goals'}
+                        </span>
+                      </span>
+                    }
+                  />
                 </li>
               ))}
             </ul>
@@ -195,31 +197,30 @@ export function TournamentStatisticsPanel({ tournamentId, theme }) {
               here.
             </div>
           ) : (
-            <ul className="divide-y divide-slate-100 p-4">
+            <ul className="space-y-2.5 p-4">
               {topAssists.slice(0, 10).map((player, index) => (
-                <li
-                  key={player.playerId}
-                  className="flex items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-1"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#547792] text-xs font-extrabold text-white">
-                      {index + 1}
-                    </span>
-                    <PlayerAvatar player={player} size="sm" />
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[#213448]">
-                        {formatPlayerName(player)}
-                      </p>
-                      <p className="truncate text-[11px] text-[#547792]">
-                        {player.teamName || 'Club'}
-                        {player.intraLogin ? ` · @${player.intraLogin}` : ''}
-                      </p>
-                    </div>
-                  </div>
-
-                  <span className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs font-extrabold text-[#213448]">
-                    {player.assists} {player.assists === 1 ? 'Assist' : 'Assists'}
-                  </span>
+                <li key={player.playerId}>
+                  <FootballPlayerCard
+                    variant="compact"
+                    theme={themesById[player.playerId] || 'elite'}
+                    player={player}
+                    role={player.role || null}
+                    teamName={player.teamName || 'Club'}
+                    stats={{
+                      goals: player.goals,
+                      assists: player.assists,
+                      yellowCards: player.yellowCards,
+                      redCards: player.redCards,
+                    }}
+                    badge={
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#94B4C1] px-2.5 py-1 text-xs font-black text-[#213448]">
+                        <span className="text-[10px] opacity-75">#{index + 1}</span>
+                        <span>
+                          {player.assists} {player.assists === 1 ? 'Assist' : 'Assists'}
+                        </span>
+                      </span>
+                    }
+                  />
                 </li>
               ))}
             </ul>
@@ -243,70 +244,113 @@ export function TournamentStatisticsPanel({ tournamentId, theme }) {
             No registered tournament players found yet.
           </div>
         ) : (
-          <div className="overflow-x-auto p-4 sm:p-5">
-            <table className="w-full min-w-[540px] border-collapse text-left text-xs sm:text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-[#547792]">
-                  <th className="py-2.5 pr-3">Player</th>
-                  <th className="py-2.5 pr-3">Club</th>
-                  <th className="px-2 py-2.5 text-center">Goals</th>
-                  <th className="px-2 py-2.5 text-center">Assists</th>
-                  <th className="px-2 py-2.5 text-center">Yellow Cards</th>
-                  <th className="py-2.5 pl-2 text-center">Red Cards</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {playerStats.map((player) => (
-                  <tr key={player.playerId} className="hover:bg-slate-50/80">
-                    <td className="py-2.5 pr-3">
-                      <div className="flex items-center gap-2.5">
-                        <PlayerAvatar player={player} size="xs" />
-                        <div className="min-w-0">
-                          <p className="truncate font-bold text-[#213448]">
-                            {formatPlayerName(player)}
-                          </p>
-                          {player.intraLogin && (
-                            <p className="truncate font-mono text-[10px] text-[#547792]">
-                              @{player.intraLogin}
-                            </p>
-                          )}
-                        </div>
+          <>
+            {/* Mobile Player Statistics Cards (<md) */}
+            <div className="divide-y divide-slate-100 p-4 md:hidden">
+              {playerStats.map((player) => (
+                <div key={player.playerId} className="space-y-2.5 py-3 first:pt-0 last:pb-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <PlayerAvatar key={player.playerId} player={player} size="xs" />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-[#213448]">
+                          {formatPlayerName(player)}
+                        </p>
+                        <p className="truncate text-[11px] text-[#547792]">
+                          {player.teamName || '—'}
+                          {player.intraLogin ? ` · @${player.intraLogin}` : ''}
+                        </p>
                       </div>
-                    </td>
-                    <td className="py-2.5 pr-3 text-xs font-semibold text-[#547792]">
-                      {player.teamName || '—'}
-                    </td>
-                    <td className="px-2 py-2.5 text-center font-extrabold text-[#213448]">
-                      {player.goals}
-                    </td>
-                    <td className="px-2 py-2.5 text-center font-semibold text-[#213448]">
-                      {player.assists}
-                    </td>
-                    <td className="px-2 py-2.5 text-center">
-                      <span
-                        className={`inline-block min-w-[24px] rounded px-1.5 py-0.5 text-xs font-bold ${
-                          player.yellowCards > 0
-                            ? 'bg-yellow-100 text-yellow-900'
-                            : 'text-[#547792]'
-                        }`}
-                      >
-                        {player.yellowCards}
-                      </span>
-                    </td>
-                    <td className="py-2.5 pl-2 text-center">
-                      <span
-                        className={`inline-block min-w-[24px] rounded px-1.5 py-0.5 text-xs font-bold ${
-                          player.redCards > 0 ? 'bg-red-100 text-red-900' : 'text-[#547792]'
-                        }`}
-                      >
-                        {player.redCards}
-                      </span>
-                    </td>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5 text-center text-[11px]">
+                    <div className="rounded-lg bg-slate-50 px-1.5 py-1.5">
+                      <p className="text-[9px] font-bold uppercase text-[#547792]">Goals</p>
+                      <p className="font-extrabold text-[#213448]">{player.goals}</p>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 px-1.5 py-1.5">
+                      <p className="text-[9px] font-bold uppercase text-[#547792]">Assists</p>
+                      <p className="font-extrabold text-[#213448]">{player.assists}</p>
+                    </div>
+                    <div className="rounded-lg bg-yellow-50 px-1.5 py-1.5">
+                      <p className="text-[9px] font-bold uppercase text-yellow-900">YC</p>
+                      <p className="font-extrabold text-yellow-900">{player.yellowCards}</p>
+                    </div>
+                    <div className="rounded-lg bg-red-50 px-1.5 py-1.5">
+                      <p className="text-[9px] font-bold uppercase text-red-900">RC</p>
+                      <p className="font-extrabold text-red-900">{player.redCards}</p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Tablet & Desktop Table (md+) */}
+            <div className="hidden overflow-x-auto p-4 sm:p-5 md:block">
+              <table className="w-full min-w-[540px] border-collapse text-left text-xs sm:text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-[#547792]">
+                    <th className="py-2.5 pr-3">Player</th>
+                    <th className="py-2.5 pr-3">Club</th>
+                    <th className="px-2 py-2.5 text-center">Goals</th>
+                    <th className="px-2 py-2.5 text-center">Assists</th>
+                    <th className="px-2 py-2.5 text-center">Yellow Cards</th>
+                    <th className="py-2.5 pl-2 text-center">Red Cards</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {playerStats.map((player) => (
+                    <tr key={player.playerId} className="hover:bg-slate-50/80">
+                      <td className="py-2.5 pr-3">
+                        <div className="flex items-center gap-2.5">
+                          <PlayerAvatar key={player.playerId} player={player} size="xs" />
+                          <div className="min-w-0">
+                            <p className="truncate font-bold text-[#213448]">
+                              {formatPlayerName(player)}
+                            </p>
+                            {player.intraLogin && (
+                              <p className="truncate font-mono text-[10px] text-[#547792]">
+                                @{player.intraLogin}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-2.5 pr-3 text-xs font-semibold text-[#547792]">
+                        {player.teamName || '—'}
+                      </td>
+                      <td className="px-2 py-2.5 text-center font-extrabold text-[#213448]">
+                        {player.goals}
+                      </td>
+                      <td className="px-2 py-2.5 text-center font-semibold text-[#213448]">
+                        {player.assists}
+                      </td>
+                      <td className="px-2 py-2.5 text-center">
+                        <span
+                          className={`inline-block min-w-[24px] rounded px-1.5 py-0.5 text-xs font-bold ${
+                            player.yellowCards > 0
+                              ? 'bg-yellow-100 text-yellow-900'
+                              : 'text-[#547792]'
+                          }`}
+                        >
+                          {player.yellowCards}
+                        </span>
+                      </td>
+                      <td className="py-2.5 pl-2 text-center">
+                        <span
+                          className={`inline-block min-w-[24px] rounded px-1.5 py-0.5 text-xs font-bold ${
+                            player.redCards > 0 ? 'bg-red-100 text-red-900' : 'text-[#547792]'
+                          }`}
+                        >
+                          {player.redCards}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </section>
     </div>

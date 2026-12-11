@@ -33,6 +33,7 @@ export async function authenticate(req, res, next) {
                 intraLogin: true,
                 avatarUrl: true,
                 campus: true,
+                tokenVersion: true,
             },
         });
 
@@ -42,7 +43,16 @@ export async function authenticate(req, res, next) {
             });
         }
 
-        req.user = user;
+        const tokenVersion = Number.isInteger(payload.tv) ? payload.tv : 0;
+        if (tokenVersion !== user.tokenVersion) {
+            return res.status(401).json({
+                message: 'Session has been invalidated. Please sign in again.',
+                code: 'TOKEN_REVOKED',
+            });
+        }
+
+        const { tokenVersion: _tv, ...safeUser } = user;
+        req.user = safeUser;
         return next();
     } catch (error) {
         if (error?.name === 'TokenExpiredError') {

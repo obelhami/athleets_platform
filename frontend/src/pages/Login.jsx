@@ -22,6 +22,8 @@ const OAUTH_ERROR_MESSAGES = {
   oauth_no_campus: 'Your 42 Intra account does not have an assigned campus.',
   oauth_account_inactive:
     'Your account is currently inactive. Please contact a platform administrator.',
+  oauth_account_conflict:
+    'This email is associated with an administrator or BDS account. Please sign in with your email and password.',
   oauth_failed: '42 Intra authentication failed. Please try again.',
 };
 

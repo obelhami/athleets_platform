@@ -124,10 +124,17 @@ export function getStatusBadgeStyle(status) {
   switch (status) {
     case 'ONGOING':
       return {
-        label: 'Live / Ongoing',
+        label: 'In Progress',
         classes: 'border-emerald-300/60 bg-emerald-500/20 text-emerald-100',
         lightClasses: 'border-emerald-200 bg-emerald-50 text-emerald-800',
         dot: 'bg-emerald-400',
+      };
+    case 'READY_TO_START':
+      return {
+        label: 'Ready to Start',
+        classes: 'border-amber-300/60 bg-amber-500/20 text-amber-100',
+        lightClasses: 'border-amber-300 bg-amber-50 text-amber-900',
+        dot: 'bg-amber-400',
       };
     case 'REGISTRATION':
       return {

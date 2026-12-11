@@ -1,6 +1,7 @@
 import { Button } from '../Button';
 import { Input } from '../Input';
 import { canCreateGroups } from '../../utils/permissions';
+import { GroupStandingsSection } from './GroupStandingsSection';
 import { PlayerAvatar, TeamCrest } from './TournamentVisuals';
 import { GroupSelect } from './selectors/GroupSelect';
 import { TeamSelect } from './selectors/TeamSelect';
@@ -15,9 +16,13 @@ export function GroupsTab({
   user,
   teams,
   groups,
+  matches = [],
   loadingGroups = false,
   groupsError = '',
   onRetryGroups,
+  loadingMatches = false,
+  matchesError = '',
+  onRetryMatches,
   generatingMissingGroups = false,
   onGenerateMissingGroups,
   resolveGroupName,
@@ -247,7 +252,7 @@ export function GroupsTab({
               return (
                 <section
                   key={group.id}
-                  className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs"
+                  className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs"
                 >
                   <div
                     className={`flex items-center justify-between gap-3 px-5 py-3.5 text-white ${theme.groupHeaderBg}`}
@@ -344,7 +349,7 @@ export function GroupsTab({
                               </div>
 
                               {members.length > 0 && (
-                                <div className="flex flex-wrap gap-1.5 pl-9">
+                                <div className="flex flex-wrap gap-1.5 sm:pl-9">
                                   {members.slice(0, 6).map((member) => {
                                     const p = member.user;
                                     return (
@@ -396,6 +401,24 @@ export function GroupsTab({
           </div>
         )}
       </div>
+
+      {/* Per-Group Top 3 Podiums, Complete Standings & Group Match Classifications */}
+      {groups.length > 0 && (
+        <GroupStandingsSection
+          tournament={tournament}
+          theme={theme}
+          groups={groups}
+          teams={teams}
+          matches={matches}
+          loadingGroups={loadingGroups}
+          groupsError={groupsError}
+          onRetryGroups={onRetryGroups}
+          loadingMatches={loadingMatches}
+          matchesError={matchesError}
+          onRetryMatches={onRetryMatches}
+          onSelectTeam={onViewTeamRoster}
+        />
+      )}
 
       {/* Unassigned Clubs Pool */}
       {unassignedTeams.length > 0 && (

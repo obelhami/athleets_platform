@@ -40,6 +40,7 @@ enum TournamentStatus {
   COMPLETED
   CANCELLED
   REGISTRATION
+  READY_TO_START
 }
 
 enum MatchStage {
@@ -80,6 +81,16 @@ enum InviteStatus {
   EXPIRED
 }
 
+enum MarketSessionStatus {
+  OPEN
+  CLOSED
+}
+
+enum NotificationType {
+  MARKET_OPENED
+  MARKET_CLOSING_SOON
+}
+
 model BDSTemp {
   id          String @id @default(uuid())
   email       String @unique
@@ -106,6 +117,7 @@ model User {
 
   phoneNumber  String?
   passwordHash String?
+  tokenVersion Int     @default(0)
 
   intraId    Int?    @unique
   intraLogin String? @unique
@@ -124,6 +136,14 @@ model User {
   // Team invitations
   sentInvitations     TeamInvite[] @relation("InviteSender")
   receivedInvitations TeamInvite[] @relation("InviteRecipient")
+
+  // Market activation sessions & notifications
+  activatedMarkets MarketSession[] @relation("MarketActivatedBy")
+  notifications    Notification[]
+
+  // Persistent session & password reset security records
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -162,7 +182,9 @@ model Tournament {
   marketOpenedAt    DateTime?
   marketClosesAt    DateTime?
 
-  teamInvite  TeamInvite[]
+  teamInvite     TeamInvite[]
+  marketSessions MarketSession[]
+  notifications  Notification[]
 
   teams   Team[]
   groups  Group[]
@@ -324,4 +346,81 @@ model TeamInvite {
 
   @@index([tournamentId, userId, status])
   @@index([teamId, status])
+}
+
+model MarketSession {
+  id               String              @id @default(uuid())
+  tournamentId     String
+  tournament       Tournament          @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  status           MarketSessionStatus @default(OPEN)
+  durationSeconds  Int
+  activatedAt      DateTime            @default(now())
+  closesAt         DateTime
+  closedAt         DateTime?
+  reminder15SentAt DateTime?
+
+  activatedById String
+  activatedBy   User   @relation("MarketActivatedBy", fields: [activatedById], references: [id], onDelete: Restrict)
+
+  notifications Notification[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tournamentId, status, closesAt])
+  @@index([status, closesAt, reminder15SentAt])
+  @@index([activatedAt])
+}
+
+model Notification {
+  id      String           @id @default(uuid())
+  type    NotificationType
+  title   String
+  message String
+  readAt  DateTime?
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  marketSessionId String
+  marketSession   MarketSession @relation(fields: [marketSessionId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([marketSessionId, userId, type])
+  @@index([userId, readAt, createdAt])
+  @@index([tournamentId])
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid())
+  jtiHash      String    @unique
+  familyId     String
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  rotatedAt    DateTime?
+  replacedById String?
+  createdAt    DateTime  @default(now())
+
+  @@index([familyId])
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, usedAt])
+  @@index([expiresAt])
 }

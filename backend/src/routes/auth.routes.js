@@ -14,13 +14,19 @@ import {
 import {
     forgotPasswordIpLimiter,
     forgotPasswordEmailLimiter,
+    invitationLimiter,
+    loginAccountLimiter,
+    loginIpLimiter,
+    oauthLimiter,
+    refreshLimiter,
     resetPasswordLimiter,
+    signupLimiter,
 } from '../middlewares/rateLimiters.js';
 import { setNoCacheHeaders } from '../utils/authCookies.js';
 
 const router = Router();
 
-function getAllowedOrigin() {
+export function getAllowedOrigin() {
     const raw = process.env.FRONTEND_URL || 'http://localhost:5173';
     try {
         return new URL(raw).origin;
@@ -35,25 +41,33 @@ router.use((req, res, next) => {
     return next();
 });
 
-// CSRF Origin check for cookie-authenticated state-changing auth requests
-function verifySameOrigin(req, res, next) {
+/**
+ * Strict CSRF Origin/Referer verification for cookie-authenticated state-changing requests.
+ * Rejects mismatched origins AND rejects requests lacking both Origin and Referer.
+ */
+export function verifySameOrigin(req, res, next) {
     const allowedOrigin = getAllowedOrigin();
     const originHeader = req.headers.origin;
+    const refererHeader = req.headers.referer;
 
-    if (originHeader && originHeader !== allowedOrigin) {
-        return res.status(403).json({
-            message: 'Cross-origin request denied.',
-        });
+    if (originHeader) {
+        if (originHeader !== allowedOrigin) {
+            return res.status(403).json({
+                message: 'Cross-origin request denied.',
+            });
+        }
+        return next();
     }
 
-    if (!originHeader && req.headers.referer) {
+    if (refererHeader) {
         try {
-            const refererOrigin = new URL(req.headers.referer).origin;
+            const refererOrigin = new URL(refererHeader).origin;
             if (refererOrigin !== allowedOrigin) {
                 return res.status(403).json({
                     message: 'Cross-origin request denied.',
                 });
             }
+            return next();
         } catch {
             return res.status(403).json({
                 message: 'Invalid request referer.',
@@ -61,18 +75,20 @@ function verifySameOrigin(req, res, next) {
         }
     }
 
-    return next();
+    return res.status(403).json({
+        message: 'Cross-origin request denied.',
+    });
 }
 
-router.get('/42', redirectTo42);
-router.get('/42/callback', handle42Callback);
-router.post('/signup', signupFunction);
-router.post('/login', login);
-router.post('/refresh', verifySameOrigin, refreshSession);
+router.get('/42', oauthLimiter, redirectTo42);
+router.get('/42/callback', oauthLimiter, handle42Callback);
+router.post('/signup', signupLimiter, signupFunction);
+router.post('/login', loginIpLimiter, loginAccountLimiter, login);
+router.post('/refresh', refreshLimiter, verifySameOrigin, refreshSession);
 router.post('/logout', verifySameOrigin, logout);
 
-router.get('/validate-invitation', validateInvitationToken);
-router.post('/set-password', setPassword);
+router.get('/validate-invitation', invitationLimiter, validateInvitationToken);
+router.post('/set-password', invitationLimiter, setPassword);
 router.post('/reset-password', resetPasswordLimiter, resetPassword);
 router.post('/forgot-password', forgotPasswordIpLimiter, forgotPasswordEmailLimiter, forgotPassword);
 

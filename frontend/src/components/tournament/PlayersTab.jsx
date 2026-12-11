@@ -2,8 +2,9 @@ import { useMemo, useState } from 'react';
 import { Button } from '../Button';
 import { Input } from '../Input';
 import { isTeamCaptainForUser, isTournamentOrganizer } from '../../utils/permissions';
-import { PlayerAvatar } from './TournamentVisuals';
+import { FootballPlayerCard } from './FootballPlayerCard';
 import { TeamSelect } from './selectors/TeamSelect';
+import { useToast } from '../../context/ToastContext';
 
 export function PlayersTab({
   tournament,
@@ -36,7 +37,13 @@ export function PlayersTab({
   loadingEligiblePlayers = false,
   eligiblePlayersError = '',
   onRefreshEligiblePlayers,
+  playerStatsById = {},
+  playerCardThemesById = {},
+  isMarketOpen = false,
+  loadingMarketStatus = false,
+  onRefreshMarketStatus,
 }) {
+  const { confirm } = useToast();
   const [searchQuery, setSearchQuery] = useState('');
   const [captainsOnly, setCaptainsOnly] = useState(false);
   const [eligibleSearch, setEligibleSearch] = useState('');
@@ -45,6 +52,14 @@ export function PlayersTab({
 
   const isOrganizer = isTournamentOrganizer(user.role);
   const isLeague = tournament?.format === 'LIGA';
+  const isTerminalStatus =
+    tournament?.status === 'COMPLETED' || tournament?.status === 'CANCELLED';
+  const isRegistrationOpen = tournament?.status === 'REGISTRATION';
+  const isAuthorizedCaptain = Boolean(captainTeam && isTeamCaptainForUser(captainTeam, user));
+  const canCaptainAddPlayer =
+    isAuthorizedCaptain && !isTerminalStatus && (isRegistrationOpen || isMarketOpen);
+  const isRosterAdditionWindowOpen =
+    !isTerminalStatus && (isRegistrationOpen || isMarketOpen);
 
   const filteredEligiblePlayers = useMemo(() => {
     const q = eligibleSearch.trim().toLowerCase();
@@ -69,6 +84,7 @@ export function PlayersTab({
           role: p.role,
           joinedAt: p.joinedAt,
           teamId: p.teamId,
+          team,
           teamName: p.teamName || team?.name || 'Club',
           groupName: isLeague ? null : (p.groupName || resolveGroupName(team?.groupId)),
           user: {
@@ -95,6 +111,7 @@ export function PlayersTab({
           role: member.role,
           joinedAt: member.joinedAt,
           teamId: team.id,
+          team,
           teamName: team.name,
           groupName,
           user: member.user,
@@ -152,11 +169,10 @@ export function PlayersTab({
               <button
                 type="button"
                 onClick={() => setCaptainsOnly((prev) => !prev)}
-                className={`min-h-[38px] rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                  captainsOnly
-                    ? 'border-[#213448] bg-[#213448] text-[#EAE0CF]'
-                    : 'border-slate-300 bg-white text-[#547792] hover:border-[#94B4C1] hover:text-[#213448]'
-                }`}
+                className={`min-h-[38px] rounded-lg border px-3 py-1.5 text-xs font-bold transition ${captainsOnly
+                  ? 'border-[#213448] bg-[#213448] text-[#EAE0CF]'
+                  : 'border-slate-300 bg-white text-[#547792] hover:border-[#94B4C1] hover:text-[#213448]'
+                  }`}
               >
                 Captains Only
               </button>
@@ -245,199 +261,100 @@ export function PlayersTab({
                 : 'No players match the current filter.'}
           </div>
         ) : (
-          <>
-            {/* Desktop Table */}
-            <div className="mt-4 hidden overflow-x-auto md:block">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-[#547792]">
-                    <th className="py-3 pr-3">Player</th>
-                    <th className="py-3 pr-3">42 Intra</th>
-                    <th className="py-3 pr-3">Club</th>
-                    <th className="py-3 pr-3">Role</th>
-                    <th className="py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredEntries.map((entry) => {
-                    const p = entry.user;
-                    const fullName = p
-                      ? `${p.firstName || ''} ${p.lastName || ''}`.trim() || p.intraLogin || 'Player'
-                      : 'Player';
-                    const canRemove =
-                      isOrganizer || (entry.isCaptainOfThisTeam && entry.role !== 'CAPTAIN');
+          /* Collectible Football Player Cards Grid (Mobile through Desktop) */
+          <div className="mt-5 grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {filteredEntries.map((entry) => {
+              const p = entry.user;
+              const fullName = p
+                ? `${p.firstName || ''} ${p.lastName || ''}`.trim() || p.intraLogin || 'Player'
+                : 'Player';
+              const canRemove =
+                isOrganizer || (entry.isCaptainOfThisTeam && entry.role !== 'CAPTAIN');
+              const entryStats = entry.userId ? playerStatsById[entry.userId] || null : null;
+              const entryCardTheme = entry.userId
+                ? playerCardThemesById[entry.userId] || 'elite'
+                : 'elite';
 
-                    return (
-                      <tr key={entry.key} className="align-middle transition hover:bg-slate-50/80">
-                        <td className="py-3 pr-3">
-                          <button
-                            type="button"
-                            onClick={() => onOpenPlayer(entry)}
-                            className="flex items-center gap-3 text-left transition hover:opacity-85"
-                          >
-                            <PlayerAvatar player={p} size="sm" />
-                            <div className="min-w-0">
-                              <p className="truncate font-bold text-[#213448] underline-offset-2 hover:underline">
-                                {fullName}
-                              </p>
-                              <p className="truncate text-xs text-[#547792]">
-                                {p?.campus || tournament.campus}
-                              </p>
-                            </div>
-                          </button>
-                        </td>
-                        <td className="py-3 pr-3 font-mono text-xs font-semibold text-[#547792]">
-                          {p?.intraLogin ? `@${p.intraLogin}` : '—'}
-                        </td>
-                        <td className="py-3 pr-3">
-                          <p className="font-bold text-[#213448]">{entry.teamName}</p>
-                          {entry.groupName && (
-                            <p className="text-[11px] text-[#547792]">{entry.groupName}</p>
-                          )}
-                        </td>
-                        <td className="py-3 pr-3">
-                          <span
-                            className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                              entry.role === 'CAPTAIN'
-                                ? 'bg-[#213448] text-[#EAE0CF]'
-                                : 'bg-slate-100 text-[#547792]'
-                            }`}
-                          >
-                            {entry.role === 'CAPTAIN' ? 'CAPTAIN' : 'PLAYER'}
-                          </span>
-                        </td>
-                        <td className="py-3 text-right">
-                          <div className="inline-flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => onOpenPlayer(entry)}
-                              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-[#213448] transition hover:border-[#94B4C1] hover:bg-white"
-                            >
-                              Profile
-                            </button>
-                            {canRemove && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="!w-auto border-red-200 text-red-700 hover:bg-red-50"
-                                loading={removingUserId === entry.userId}
-                                onClick={() => {
-                                  const name = fullName;
-                                  if (
-                                    window.confirm(
-                                      `Remove ${name} from ${entry.teamName}? This removes only the team membership.`
-                                    )
-                                  ) {
-                                    onRemoveMember(entry.teamId, entry.userId);
-                                  }
-                                }}
-                              >
-                                Remove
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile Player Cards */}
-            <div className="mt-4 space-y-3 md:hidden">
-              {filteredEntries.map((entry) => {
-                const p = entry.user;
-                const fullName = p
-                  ? `${p.firstName || ''} ${p.lastName || ''}`.trim() || p.intraLogin || 'Player'
-                  : 'Player';
-                const canRemove =
-                  isOrganizer || (entry.isCaptainOfThisTeam && entry.role !== 'CAPTAIN');
-
-                return (
-                  <div
-                    key={entry.key}
-                    className="space-y-3 rounded-xl border border-slate-200 bg-white p-4"
-                  >
-                    <div className="flex items-start justify-between gap-2">
+              return (
+                <FootballPlayerCard
+                  key={entry.key}
+                  variant="full"
+                  theme={entryCardTheme}
+                  player={p}
+                  role={entry.role}
+                  team={entry.team}
+                  teamName={entry.teamName}
+                  groupName={entry.groupName}
+                  stats={entryStats}
+                  testId={`players-tab-card-${entry.userId}`}
+                  onClick={() =>
+                    onOpenPlayer({ ...entry, stats: entryStats, cardTheme: entryCardTheme })
+                  }
+                  actions={
+                    <div className="flex w-full items-center justify-between gap-2">
                       <button
                         type="button"
-                        onClick={() => onOpenPlayer(entry)}
-                        className="flex min-w-0 items-center gap-3 text-left"
+                        onClick={() =>
+                          onOpenPlayer({ ...entry, stats: entryStats, cardTheme: entryCardTheme })
+                        }
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-bold text-[#213448] transition hover:border-[#547792] hover:bg-[#EAE0CF]/30"
                       >
-                        <PlayerAvatar player={p} size="sm" />
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-bold text-[#213448]">{fullName}</p>
-                          <p className="truncate font-mono text-xs text-[#547792]">
-                            {p?.intraLogin ? `@${p.intraLogin}` : p?.email || ''}
-                          </p>
-                        </div>
+                        Profile
                       </button>
-                      <span
-                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          entry.role === 'CAPTAIN'
-                            ? 'bg-[#213448] text-[#EAE0CF]'
-                            : 'bg-slate-100 text-[#547792]'
-                        }`}
-                      >
-                        {entry.role}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs">
-                      <span className="font-semibold text-[#213448]">
-                        {entry.teamName}
-                        {entry.groupName ? ` · ${entry.groupName}` : ''}
-                      </span>
-
-                      <div className="flex items-center gap-2">
+                      {canRemove && (
                         <button
                           type="button"
-                          onClick={() => onOpenPlayer(entry)}
-                          className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-[#213448]"
+                          disabled={removingUserId === entry.userId}
+                          onClick={async () => {
+                            const ok = await confirm({
+                              title: 'Remove Squad Member',
+                              message: `Remove ${fullName} from ${entry.teamName}? This removes only their team membership.`,
+                              confirmLabel: 'Remove Player',
+                              tone: 'danger',
+                            });
+                            if (ok) {
+                              onRemoveMember(entry.teamId, entry.userId);
+                            }
+                          }}
+                          className="rounded-lg border border-red-200 bg-red-50 px-3 py-1 text-xs font-bold text-red-700 transition hover:border-red-300 hover:bg-red-100 disabled:opacity-60"
                         >
-                          Profile
+                          {removingUserId === entry.userId ? 'Removing...' : 'Remove'}
                         </button>
-                        {canRemove && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="!w-auto border-red-200 text-red-700 hover:bg-red-50"
-                            loading={removingUserId === entry.userId}
-                            onClick={() => {
-                              if (
-                                window.confirm(
-                                  `Remove ${fullName} from ${entry.teamName}? This removes only the team membership.`
-                                )
-                              ) {
-                                onRemoveMember(entry.teamId, entry.userId);
-                              }
-                            }}
-                          >
-                            Remove
-                          </Button>
-                        )}
-                      </div>
+                      )}
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          </>
+                  }
+                />
+              );
+            })}
+          </div>
         )}
       </div>
 
       {activeTeam && (isOrganizer || captainTeam?.id === activeTeam.id) && (
         <section className="rounded-2xl border border-[#94B4C1]/70 bg-white p-4 shadow-2xs sm:p-6">
-          <div className="border-b border-slate-100 pb-4">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
-              Add Player · {activeTeam.name}
-            </p>
-            <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">
-              Select an eligible platform player
-            </h3>
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-4">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
+                Add Player · {activeTeam.name}
+              </p>
+              <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">
+                Select an eligible platform player
+              </h3>
+            </div>
+            {!isRegistrationOpen && isMarketOpen && !isTerminalStatus && (
+              <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
+                Market Open
+              </span>
+            )}
           </div>
-          {loadingEligiblePlayers ? (
+          {!(isOrganizer ? isRosterAdditionWindowOpen : canCaptainAddPlayer) &&
+            !loadingMarketStatus ? (
+            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-[#547792]">
+              {isTerminalStatus
+                ? `Player additions are disabled because this tournament is ${tournament.status}.`
+                : 'Tournament registration is closed and the tournament market is currently CLOSED. Open the market to allow player additions.'}
+            </div>
+          ) : loadingEligiblePlayers ? (
             <p className="mt-4 text-xs font-semibold text-[#547792]">Loading eligible players...</p>
           ) : eligiblePlayersError ? (
             <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
@@ -451,68 +368,64 @@ export function PlayersTab({
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {teamAddCandidates.map((player) => {
                 const selected = selectedEligibleId === player.id;
-                const name =
-                  `${player.firstName || ''} ${player.lastName || ''}`.trim() ||
-                  player.intraLogin ||
-                  'Player';
                 return (
-                  <button
-                    type="button"
+                  <FootballPlayerCard
                     key={player.id}
+                    variant="compact"
+                    player={player}
+                    selected={selected}
+                    subtitle={player.campus ? `${player.campus} Campus` : '42 Player'}
                     onClick={() => setSelectedEligibleId(player.id)}
-                    className={`flex items-center gap-3 rounded-xl border p-3 text-left transition ${
-                      selected
-                        ? 'border-[#213448] bg-[#EAE0CF]/40 ring-2 ring-[#94B4C1]/40'
-                        : 'border-slate-200 bg-white hover:border-[#94B4C1]'
-                    }`}
-                  >
-                    <PlayerAvatar player={player} size="sm" />
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-bold text-[#213448]">{name}</span>
-                      <span className="block truncate font-mono text-xs text-[#547792]">
-                        {player.intraLogin ? `@${player.intraLogin}` : '42 player'}
-                      </span>
-                    </span>
-                  </button>
+                    badge={
+                      selected ? (
+                        <span className="rounded-full bg-[#EAE0CF] px-2 py-0.5 text-[10px] font-extrabold text-[#213448]">
+                          Selected
+                        </span>
+                      ) : null
+                    }
+                  />
                 );
               })}
             </div>
           )}
-          {selectedEligibleId && (
-            <div className="mt-4 flex flex-col gap-3 rounded-xl border border-[#94B4C1] bg-[#EAE0CF]/30 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-sm font-bold text-[#213448]">
-                Confirm adding{' '}
-                {teamAddCandidates.find((player) => player.id === selectedEligibleId)
-                  ? `${teamAddCandidates.find((player) => player.id === selectedEligibleId).firstName || ''} ${teamAddCandidates.find((player) => player.id === selectedEligibleId).lastName || ''}`.trim()
-                  : 'selected player'}{' '}
-                to {activeTeam.name}?
-              </p>
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="!w-auto"
-                  onClick={() => setSelectedEligibleId('')}
-                  disabled={addingMember}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  size="sm"
-                  className="!w-auto"
-                  loading={addingMember}
-                  onClick={async () => {
-                    setAddingMember(true);
-                    await onAddMember(activeTeam.id, selectedEligibleId);
-                    setSelectedEligibleId('');
-                    setAddingMember(false);
-                  }}
-                >
-                  Confirm & Add
-                </Button>
+          {selectedEligibleId &&
+            (isOrganizer ? isRosterAdditionWindowOpen : canCaptainAddPlayer) && (
+              <div className="mt-4 flex flex-col gap-3 rounded-xl border border-[#94B4C1] bg-[#EAE0CF]/30 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm font-bold text-[#213448]">
+                  Confirm adding{' '}
+                  {teamAddCandidates.find((player) => player.id === selectedEligibleId)
+                    ? `${teamAddCandidates.find((player) => player.id === selectedEligibleId).firstName || ''} ${teamAddCandidates.find((player) => player.id === selectedEligibleId).lastName || ''}`.trim()
+                    : 'selected player'}{' '}
+                  to {activeTeam.name}?
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="!w-auto"
+                    onClick={() => setSelectedEligibleId('')}
+                    disabled={addingMember}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="!w-auto"
+                    loading={addingMember}
+                    disabled={!(isOrganizer ? isRosterAdditionWindowOpen : canCaptainAddPlayer)}
+                    onClick={async () => {
+                      if (!(isOrganizer ? isRosterAdditionWindowOpen : canCaptainAddPlayer)) return;
+                      setAddingMember(true);
+                      await onAddMember(activeTeam.id, selectedEligibleId);
+                      setSelectedEligibleId('');
+                      setAddingMember(false);
+                    }}
+                  >
+                    Confirm & Add
+                  </Button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
         </section>
       )}
 
@@ -521,9 +434,16 @@ export function PlayersTab({
         <div className="rounded-2xl border-2 border-[#213448] bg-white p-5 shadow-2xs sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-4">
             <div>
-              <span className="inline-block rounded-full bg-[#213448] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#EAE0CF]">
-                Captain Recruitment · Own Team Only
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-block rounded-full bg-[#213448] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#EAE0CF]">
+                  Captain Recruitment · Own Team Only
+                </span>
+                {!isRegistrationOpen && isMarketOpen && !isTerminalStatus && (
+                  <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
+                    Market Open
+                  </span>
+                )}
+              </div>
               <h3 className="mt-1.5 text-base font-extrabold text-[#213448]">
                 Invite Eligible Player to {captainTeam.name}
               </h3>
@@ -534,9 +454,36 @@ export function PlayersTab({
                 {tournament.campus} student&apos;s 42 Intra username to send an invitation.
               </p>
             </div>
+            {onRefreshMarketStatus && !isRegistrationOpen && !isTerminalStatus && (
+              <button
+                type="button"
+                disabled={loadingMarketStatus}
+                onClick={onRefreshMarketStatus}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#547792] hover:border-[#94B4C1] hover:text-[#213448] disabled:opacity-60"
+              >
+                {loadingMarketStatus ? 'Checking...' : 'Check Market'}
+              </button>
+            )}
           </div>
 
-          <form onSubmit={(e) => onSendInvite(e, captainTeam.id)} className="mt-4 space-y-4">
+          {!canCaptainAddPlayer && !loadingMarketStatus && (
+            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-[#547792]">
+              {isTerminalStatus
+                ? `Player additions are closed because this tournament is ${tournament.status}.`
+                : 'Tournament registration is closed and the tournament market is currently CLOSED. Player additions will unlock while the market is open.'}
+            </div>
+          )}
+
+          <form
+            onSubmit={(e) => {
+              if (!canCaptainAddPlayer) {
+                e.preventDefault();
+                return;
+              }
+              onSendInvite(e, captainTeam.id);
+            }}
+            className="mt-4 space-y-4"
+          >
             {inviteError && (
               <div
                 role="alert"
@@ -563,10 +510,15 @@ export function PlayersTab({
                   value={inviteIntraLogin}
                   onChange={(e) => setInviteIntraLogin(e.target.value)}
                   placeholder="e.g. ierrafiy"
+                  disabled={!canCaptainAddPlayer || loadingMarketStatus}
                   required
                 />
               </div>
-              <Button type="submit" loading={sendingInvite}>
+              <Button
+                type="submit"
+                loading={sendingInvite}
+                disabled={!canCaptainAddPlayer || loadingMarketStatus}
+              >
                 {sendingInvite ? 'Sending...' : 'Send Team Invite'}
               </Button>
             </div>
@@ -648,27 +600,24 @@ export function PlayersTab({
           ) : (
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {filteredEligiblePlayers.map((player) => (
-                <div
+                <FootballPlayerCard
                   key={player.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-3"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
-                    <PlayerAvatar player={player} size="sm" />
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[#213448]">
-                        {`${player.firstName || ''} ${player.lastName || ''}`.trim() ||
-                          player.intraLogin ||
-                          'Player'}
-                      </p>
-                      <p className="truncate font-mono text-xs text-[#547792]">
-                        {player.intraLogin ? `@${player.intraLogin}` : player.campus || '42 Student'}
-                      </p>
-                    </div>
-                  </div>
-                  <span className="shrink-0 rounded-full bg-[#EAE0CF] px-2.5 py-0.5 text-[10px] font-bold text-[#213448]">
-                    Eligible
-                  </span>
-                </div>
+                  variant="compact"
+                  player={player}
+                  subtitle={player.campus ? `${player.campus} Campus` : '42 Student'}
+                  onClick={() =>
+                    onOpenPlayer({
+                      user: player,
+                      role: 'PLAYER',
+                      teamName: 'Unassigned (Eligible)',
+                    })
+                  }
+                  badge={
+                    <span className="shrink-0 rounded-full bg-[#EAE0CF] px-2.5 py-0.5 text-[10px] font-extrabold text-[#213448]">
+                      Eligible
+                    </span>
+                  }
+                />
               ))}
             </div>
           )}
