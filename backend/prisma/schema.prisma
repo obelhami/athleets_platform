@@ -1,0 +1,426 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  BDS
+  PLAYER
+  SUPER_USER
+}
+
+enum AccountStatus {
+  ACTIVE
+  PENDING
+  SUSPENDED
+}
+
+enum TokenType {
+  SET_PASSWORD
+  REFRESH_TOKEN
+  PASSWORD_RESET
+}
+
+enum TeamMemberRole {
+  PLAYER
+  CAPTAIN
+}
+
+enum TournamentFormat {
+  LIGA
+  GROUPS
+}
+
+enum TournamentStatus {
+  ONGOING
+  COMPLETED
+  CANCELLED
+  REGISTRATION
+  READY_TO_START
+}
+
+enum MatchStage {
+  LIGA
+  FINAL
+  GROUP
+  PLAYOFF
+  SEMI_FINAL
+  ROUND_OF_16
+  QUARTER_FINAL
+}
+
+enum MatchStatus {
+  LIVE
+  FINISHED
+  SCHEDULED
+  CANCELLED
+}
+
+enum MatchEventType {
+  GOAL
+  OWN_GOAL
+  PENALTY_GOAL
+  RED_CARD
+  YELLOW_CARD
+}
+
+enum MarketWindowType {
+  WINTER_MARKET
+  SUMMER_MARKET
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+  EXPIRED
+}
+
+enum MarketSessionStatus {
+  OPEN
+  CLOSED
+}
+
+enum NotificationType {
+  MARKET_OPENED
+  MARKET_CLOSING_SOON
+}
+
+model BDSTemp {
+  id          String @id @default(uuid())
+  email       String @unique
+  campus      String
+  firstName   String
+  lastName    String
+  phoneNumber String
+
+  invitationUsedAt    DateTime?
+  invitationTokenHash String?   @unique
+  invitationExpiresAt DateTime?
+
+  createdAt DateTime @default(now())
+}
+
+model User {
+  id        String        @id @default(uuid())
+  email     String        @unique
+  firstName String
+  lastName  String
+  campus    String?
+  role      Role          @default(PLAYER)
+  status    AccountStatus @default(ACTIVE)
+
+  phoneNumber  String?
+  passwordHash String?
+  tokenVersion Int     @default(0)
+
+  intraId    Int?    @unique
+  intraLogin String? @unique
+  avatarUrl  String?
+
+  // BDS -> Tournaments
+  managedTournaments Tournament[] @relation("BDS_Tournaments")
+
+  // User -> Team memberships
+  teamMemberships TeamMember[]
+
+  // User -> Match events
+  scoredEvents   MatchEvent[] @relation("EventPlayer")
+  assistedEvents MatchEvent[] @relation("EventAssister")
+
+  // Team invitations
+  sentInvitations     TeamInvite[] @relation("InviteSender")
+  receivedInvitations TeamInvite[] @relation("InviteRecipient")
+
+  // Market activation sessions & notifications
+  activatedMarkets MarketSession[] @relation("MarketActivatedBy")
+  notifications    Notification[]
+
+  // Persistent session & password reset security records
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([role])
+  @@index([campus])
+}
+
+// ==========================================
+// TOURNAMENT SYSTEM MODELS
+// ==========================================
+
+model Tournament {
+  id     String           @id @default(uuid())
+  name   String           @unique
+  campus String
+  format TournamentFormat
+  status TournamentStatus @default(REGISTRATION)
+
+  teamCount         Int
+  minPlayersPerTeam Int  @default(5)
+  maxPlayersPerTeam Int  @default(10)
+  leagueLegs        Int  @default(1)
+  groupCount        Int?
+  qualifiersCount   Int
+  bracketLegs       Int  @default(1)
+
+  startDate DateTime
+
+  // BDS relationship
+  bdsId String
+  bds   User   @relation("BDS_Tournaments", fields: [bdsId], references: [id], onDelete: Restrict)
+
+  // Market things;
+  activeMarketType  MarketWindowType?
+  marketOpenedAt    DateTime?
+  marketClosesAt    DateTime?
+
+  teamInvite     TeamInvite[]
+  marketSessions MarketSession[]
+  notifications  Notification[]
+
+  teams   Team[]
+  groups  Group[]
+  matches Match[]
+  members TeamMember[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([campus])
+  @@index([bdsId])
+  @@index([status])
+}
+
+model Group {
+  id           String     @id @default(uuid())
+  name         String
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  teams   Team[]
+  matches Match[]
+
+  @@unique([tournamentId, name])
+}
+
+model Team {
+  id      String  @id @default(uuid())
+  name    String
+  logoUrl String?
+
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  groupId String?
+  group   Group?  @relation(fields: [groupId], references: [id], onDelete: SetNull)
+
+  members TeamMember[]
+  events  MatchEvent[]
+
+  // Match relationships
+  homeMatches Match[] @relation("HomeMatches")
+  awayMatches Match[] @relation("AwayMatches")
+  wonMatches  Match[] @relation("MatchWinner")
+
+  teamInvite  TeamInvite[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tournamentId, name])
+  @@index([tournamentId])
+  @@index([groupId])
+}
+
+model TeamMember {
+  id   String         @id @default(uuid())
+  role TeamMemberRole @default(PLAYER)
+
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  teamId String
+  team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  joinedAt DateTime @default(now())
+
+  @@unique([tournamentId, userId])
+  @@index([teamId])
+}
+
+model Match {
+  id          String      @id @default(uuid())
+  stage       MatchStage
+  roundNumber Int
+  legNumber   Int         @default(1)
+  bracketSlot Int?
+  scheduledAt DateTime?
+  status      MatchStatus @default(SCHEDULED)
+
+  // Teams playing
+  homeTeamId String
+  homeTeam   Team   @relation("HomeMatches", fields: [homeTeamId], references: [id])
+
+  awayTeamId String
+  awayTeam   Team   @relation("AwayMatches", fields: [awayTeamId], references: [id])
+
+  // Goals scored
+  homeScore Int @default(0)
+  awayScore Int @default(0)
+
+  // Match winner
+  winnerTeamId String?
+  winnerTeam   Team?   @relation("MatchWinner", fields: [winnerTeamId], references: [id])
+
+  // Tournament
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  // Group (optional)
+  groupId String?
+  group   Group?  @relation(fields: [groupId], references: [id], onDelete: SetNull)
+
+  // Goals, cards, etc.
+  events MatchEvent[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tournamentId, stage])
+  @@index([scheduledAt])
+}
+
+model MatchEvent {
+  id     String         @id @default(uuid())
+  type   MatchEventType
+  minute Int?
+
+  matchId String
+  match   Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  teamId String
+  team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  playerId String
+  player   User   @relation("EventPlayer", fields: [playerId], references: [id])
+
+  assistPlayerId String?
+  assistPlayer   User?   @relation("EventAssister", fields: [assistPlayerId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([matchId])
+  @@index([playerId])
+}
+
+model TeamInvite {
+  id         String       @id @default(uuid())
+  status     InviteStatus @default(PENDING)
+  marketType MarketWindowType?
+
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  teamId String
+  team   Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  invitedById String
+  invitedBy   User   @relation("InviteSender", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation("InviteRecipient", fields: [userId], references: [id], onDelete: Cascade)
+
+  respondedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([tournamentId, userId, status])
+  @@index([teamId, status])
+}
+
+model MarketSession {
+  id               String              @id @default(uuid())
+  tournamentId     String
+  tournament       Tournament          @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  status           MarketSessionStatus @default(OPEN)
+  durationSeconds  Int
+  activatedAt      DateTime            @default(now())
+  closesAt         DateTime
+  closedAt         DateTime?
+  reminder15SentAt DateTime?
+
+  activatedById String
+  activatedBy   User   @relation("MarketActivatedBy", fields: [activatedById], references: [id], onDelete: Restrict)
+
+  notifications Notification[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tournamentId, status, closesAt])
+  @@index([status, closesAt, reminder15SentAt])
+  @@index([activatedAt])
+}
+
+model Notification {
+  id      String           @id @default(uuid())
+  type    NotificationType
+  title   String
+  message String
+  readAt  DateTime?
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  marketSessionId String
+  marketSession   MarketSession @relation(fields: [marketSessionId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([marketSessionId, userId, type])
+  @@index([userId, readAt, createdAt])
+  @@index([tournamentId])
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid())
+  jtiHash      String    @unique
+  familyId     String
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  rotatedAt    DateTime?
+  replacedById String?
+  createdAt    DateTime  @default(now())
+
+  @@index([familyId])
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, usedAt])
+  @@index([expiresAt])
+}
