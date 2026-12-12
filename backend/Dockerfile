@@ -55,7 +55,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 
 # Install Prisma CLI for production migrations
-RUN npm install --global prisma@7.10.1
+RUN npm install --no-save --package-lock=false prisma@7.10.1
 
 COPY prisma ./prisma
 
