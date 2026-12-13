@@ -231,46 +231,40 @@ export function Tournaments() {
 
   return (
     <div className="space-y-6">
-      {/* Competition Center Hero */}
-      <section className="relative overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-[#213448] via-[#2b4560] to-[#213448] px-5 py-6 text-white shadow-sm sm:px-7">
-        <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#94B4C1] via-[#EAE0CF] to-[#547792]" />
-        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 space-y-1.5">
-            <span className="inline-block rounded-full border border-[#94B4C1]/40 bg-white/10 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#EAE0CF]">
-              Athleets Football Competitions
-            </span>
-            <h2 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
-              {isSuperUser ? 'All Campus Competitions' : `${user.campus || 'Campus'} Competitions`}
-            </h2>
-            <p className="max-w-2xl text-xs leading-relaxed text-[#94B4C1] sm:text-sm">
-              {isSuperUser
-                ? 'Launch and oversee official 1337 league divisions, group stage tournaments, clubs, and captains across campuses.'
-                : user.role === ROLES.BDS
-                  ? `Organize official football tournaments, clubs, groups, and team captains for ${user.campus || 'your campus'}.`
-                  : `Explore active ${user.campus || 'campus'} football competitions, club squads, groups, and matchdays.`}
-            </p>
-          </div>
+      {/* Clean Page Header */}
+      <section className="flex flex-col gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+        <div className="min-w-0 space-y-1">
+          <h2 className="text-xl font-bold tracking-tight text-[#213448] sm:text-2xl">
+            {isSuperUser ? 'All Campus Competitions' : `${user.campus || 'Campus'} Competitions`}
+          </h2>
+          <p className="max-w-2xl text-sm text-[#547792]">
+            {isSuperUser
+              ? 'Manage football leagues and group competitions across all 1337 campuses.'
+              : user.role === ROLES.BDS
+                ? `Organize tournaments, clubs, groups, and match schedules for ${user.campus || 'your campus'}.`
+                : `Explore ${user.campus || 'campus'} competitions, standings, squads, and fixtures.`}
+          </p>
+        </div>
 
-          <div className="flex shrink-0 flex-wrap gap-2">
-            {canCreate && (
-              <Button
-                size="sm"
-                variant="cream"
-                className="!w-auto font-bold"
-                onClick={() => setShowCreateForm((prev) => !prev)}
-              >
-                {showCreateForm ? 'Close Form' : '+ New Competition'}
-              </Button>
-            )}
-            <button
-              type="button"
-              onClick={loadTournaments}
-              disabled={loadingList}
-              className="inline-flex min-h-[36px] items-center justify-center rounded-lg border border-white/25 bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20 disabled:opacity-60"
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {canCreate && (
+            <Button
+              size="sm"
+              className="!w-auto"
+              onClick={() => setShowCreateForm((prev) => !prev)}
             >
-              {loadingList ? 'Syncing...' : 'Refresh'}
-            </button>
-          </div>
+              {showCreateForm ? 'Close Form' : '+ New Competition'}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            className="!w-auto"
+            onClick={loadTournaments}
+            disabled={loadingList}
+          >
+            {loadingList ? 'Syncing...' : 'Refresh'}
+          </Button>
         </div>
       </section>
 
@@ -667,42 +661,40 @@ export function Tournaments() {
                 <Link
                   key={item.id}
                   to={`/dashboard/tournaments/${item.id}`}
-                  className={`group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs transition ${theme.cardBorderHover} hover:shadow-md`}
+                  className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white transition-all hover:border-[#94B4C1] hover:shadow-sm`}
                 >
-                  {/* Competition Banner Strip */}
-                  <div className={`relative px-4 pb-4 pt-4 text-white sm:px-5 ${theme.heroBg}`}>
-                    <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${theme.heroAccentBar}`} />
-                    <div className="flex flex-wrap items-start justify-between gap-2.5 sm:flex-nowrap sm:gap-3">
+                  <div className={`h-1 w-full bg-gradient-to-r ${theme.heroAccentBar}`} />
+
+                  <div className="flex flex-1 flex-col justify-between gap-4 p-5">
+                    <div className="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
                       <div className="flex min-w-0 items-center gap-3">
-                        <div className="shrink-0 rounded-xl border border-white/15 bg-white/5 p-1">
-                          <CompetitionCrest themeId={theme.id} className="h-10 w-10 sm:h-11 sm:w-11" />
+                        <div className="shrink-0 rounded-xl border border-slate-200 bg-[#213448] p-1">
+                          <CompetitionCrest themeId={theme.id} className="h-9 w-9" />
                         </div>
                         <div className="min-w-0">
-                          <span className="block truncate text-[10px] font-bold uppercase tracking-wider text-[#94B4C1]">
+                          <span className="block truncate text-[11px] font-medium text-[#547792]">
                             {theme.competitionLabel}
                             {season ? ` · ${season}` : ''}
                           </span>
-                          <h3 className="mt-0.5 break-words text-base font-extrabold tracking-tight text-white sm:text-lg">
+                          <h3 className="mt-0.5 break-words text-base font-bold tracking-tight text-[#213448] sm:text-lg">
                             {item.name}
                           </h3>
-                          <p className="text-xs text-[#EAE0CF]/90">{item.campus} Campus</p>
+                          <p className="text-xs text-[#547792]">{item.campus} Campus</p>
                         </div>
                       </div>
+
                       <span
-                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${statusInfo.classes}`}
+                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusInfo.lightClasses}`}
                       >
                         {statusInfo.label}
                       </span>
                     </div>
-                  </div>
 
-                  {/* Competition Card Body */}
-                  <div className="flex flex-1 flex-col justify-between gap-4 p-4 sm:p-5">
                     <div className="space-y-3">
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-[#547792]">Club Capacity</span>
-                          <span className="font-extrabold text-[#213448]">
+                          <span className="text-[#547792]">Club Capacity</span>
+                          <span className="font-semibold text-[#213448]">
                             {dbTeams} / {item.teamCount} clubs
                           </span>
                         </div>
@@ -714,41 +706,39 @@ export function Tournaments() {
                         </div>
                       </div>
 
-                      <dl className="grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-3 text-xs min-[360px]:grid-cols-2 min-[360px]:gap-3">
+                      <dl className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 text-xs">
                         <div>
                           <dt className="text-[#547792]">Squad Rules</dt>
-                          <dd className="font-bold text-[#213448]">
+                          <dd className="font-semibold text-[#213448]">
                             {item.minPlayersPerTeam}–{item.maxPlayersPerTeam} players
                           </dd>
                         </div>
                         <div>
                           <dt className="text-[#547792]">Kickoff</dt>
-                          <dd className="font-bold text-[#213448]">
+                          <dd className="font-semibold text-[#213448]">
                             {formatCompetitionDate(item.startDate)}
                           </dd>
                         </div>
                         <div>
                           <dt className="text-[#547792]">Structure</dt>
-                          <dd className="font-bold text-[#213448]">
+                          <dd className="font-semibold text-[#213448]">
                             {item.format === 'GROUPS'
                               ? `${item.groupCount || '—'} Groups · Top ${item.qualifiersCount}`
-                              : `Single League · ${item.leagueLegs} Leg${item.leagueLegs > 1 ? 's' : ''}`}
+                              : `League · ${item.leagueLegs} Leg${item.leagueLegs > 1 ? 's' : ''}`}
                           </dd>
                         </div>
                         <div className="min-w-0">
                           <dt className="text-[#547792]">Coordinator</dt>
-                          <dd className="truncate font-bold text-[#213448]">
+                          <dd className="truncate font-semibold text-[#213448]">
                             {item.bds ? `${item.bds.firstName} ${item.bds.lastName}` : '—'}
                           </dd>
                         </div>
                       </dl>
                     </div>
 
-                    <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs font-extrabold text-[#213448]">
-                      <span>
-                        {canCreate ? 'Open Competition & Management' : 'Enter Competition Hub'}
-                      </span>
-                      <span className="text-[#547792] transition group-hover:translate-x-1">
+                    <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs font-semibold text-[#213448]">
+                      <span>{canCreate ? 'Manage competition' : 'Open tournament'}</span>
+                      <span className="text-[#547792] transition-transform group-hover:translate-x-1">
                         &rarr;
                       </span>
                     </div>

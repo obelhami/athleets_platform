@@ -36,34 +36,15 @@ export function TournamentHeader({
   return (
     <>
       <section className="w-full bg-white">
-        {/* Full-Width Broadcast Competition Banner */}
-        <div className={`relative w-full ${theme.heroBg} px-4 pb-6 pt-5 text-white sm:px-6 sm:pb-7 sm:pt-6 lg:px-10 xl:px-12`}>
-          {/* Subtle decorative pitch geometry */}
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-            <svg
-              viewBox="0 0 800 300"
-              preserveAspectRatio="none"
-              className={`h-full w-full ${theme.heroPatternOpacity}`}
-            >
-              <defs>
-                <linearGradient id="stadium-beam" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#EAE0CF" stopOpacity="0.28" />
-                  <stop offset="100%" stopColor="#94B4C1" stopOpacity="0" />
-                </linearGradient>
-              </defs>
-              <polygon points="520,0 800,0 800,300 380,300" fill="url(#stadium-beam)" />
-              <circle cx="680" cy="150" r="110" fill="none" stroke="#94B4C1" strokeWidth="1.2" strokeOpacity="0.35" />
-              <circle cx="680" cy="150" r="46" fill="none" stroke="#EAE0CF" strokeWidth="1" strokeOpacity="0.25" />
-              <line x1="0" y1="265" x2="800" y2="265" stroke="#94B4C1" strokeWidth="1" strokeOpacity="0.25" />
-            </svg>
-            <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${theme.heroAccentBar}`} />
-          </div>
+        {/* Full-Width Competition Hero */}
+        <div className="relative w-full bg-[#213448] px-4 pb-6 pt-5 text-white sm:px-6 sm:pb-7 sm:pt-6 lg:px-10 xl:px-12">
+          <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${theme.heroAccentBar}`} />
 
           <div className="relative space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-[#EAE0CF]/85">
+              <span className="inline-flex items-center gap-2 text-xs font-medium text-[#94B4C1]">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#EAE0CF]" />
-                {tournament.campus} · Competition Hub
+                {tournament.campus} Campus
               </span>
 
             <div className="flex flex-wrap items-center gap-2">

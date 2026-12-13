@@ -87,13 +87,13 @@ export function PlayerMatchesSection({
     return Array.from(seen.values()).filter((item) => item.count > 0);
   }, [isLeague, groups, matches]);
 
-  const filteredMatches = useMemo(() => {
-    const knockoutTotalCount = useMemo(
+  const knockoutTotalCount = useMemo(
     () => (isLeague ? 0 : (matches || []).filter((m) => !m.groupId && m.stage !== 'GROUP').length),
     [isLeague, matches]
   );
 
-  return (matches || []).filter((m) => {
+  const filteredMatches = useMemo(() => {
+    return (matches || []).filter((m) => {
       const s = getMatchDisplayStatus(m);
       if (statusFilter !== 'ALL' && s !== statusFilter) return false;
       if (legFilter !== 'ALL' && String(m.legNumber || 1) !== legFilter) return false;
@@ -168,11 +168,6 @@ export function PlayerMatchesSection({
 
     return { grouped, otherStage, knockoutStages };
   }, [isLeague, groups, filteredMatches]);
-
-  const knockoutTotalCount = useMemo(
-    () => (isLeague ? 0 : (matches || []).filter((m) => !m.groupId && m.stage !== 'GROUP').length),
-    [isLeague, matches]
-  );
 
   return (
     <div className="space-y-6">

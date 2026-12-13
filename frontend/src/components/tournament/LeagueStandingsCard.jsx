@@ -44,19 +44,15 @@ export function LeagueStandingsCard({
     `${tournament.name} Standings (${standings.length} ${standings.length === 1 ? 'Team' : 'Teams'})`;
 
   return (
-    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
-      <div
-        className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 text-white sm:px-5 ${theme.groupHeaderBg}`}
-      >
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-white px-4 py-3.5 sm:px-5">
         <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-[#94B4C1]">
-            {eyebrow}
-          </p>
-          <h3 className="mt-0.5 break-words text-sm font-extrabold tracking-tight sm:text-base">
+          <p className="text-xs font-medium text-[#547792]">{eyebrow}</p>
+          <h3 className="mt-0.5 break-words text-sm font-bold tracking-tight text-[#213448] sm:text-base">
             {headingText}
           </h3>
         </div>
-        <span className="shrink-0 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-[#EAE0CF]">
+        <span className="shrink-0 rounded-full border border-slate-200 bg-[#F7F9FB] px-2.5 py-0.5 text-[11px] font-semibold text-[#547792]">
           {matchesError
             ? 'Match Results Unavailable'
             : finishedCount > 0

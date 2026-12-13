@@ -71,24 +71,18 @@ export function TournamentStatisticsPanel({ tournamentId, theme }) {
   return (
     <div className="space-y-6">
       {/* Match & Goal Summary (Persisted Match & MatchEvent Counts) */}
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
-        <div
-          className={`flex flex-wrap items-center justify-between gap-2 px-5 py-4 text-white ${
-            theme?.groupHeaderBg || 'bg-[#213448]'
-          }`}
-        >
+      <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-[#94B4C1]">
-              Live &amp; Completed Match Telemetry
-            </p>
-            <h3 className="mt-0.5 text-base font-extrabold tracking-tight sm:text-lg">
+            <p className="text-xs font-medium text-[#547792]">Match Telemetry</p>
+            <h3 className="mt-0.5 text-base font-bold tracking-tight text-[#213448] sm:text-lg">
               Match &amp; Goal Summary
             </h3>
           </div>
           <button
             type="button"
             onClick={loadStats}
-            className="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20"
+            className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#213448] transition hover:border-[#94B4C1] hover:bg-slate-50"
           >
             Refresh Stats
           </button>

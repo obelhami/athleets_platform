@@ -8,15 +8,13 @@ import { getStatusBadgeStyle } from '../../utils/tournamentTheme';
 function StatCard({ label, value, hint, to, highlight = false }) {
   const cardContent = (
     <div
-      className={`h-full rounded-xl border p-5 transition ${
+      className={`h-full rounded-2xl border p-5 transition-colors ${
         highlight
-          ? 'border-[#94B4C1] bg-[#EAE0CF]/35 hover:border-[#547792]'
-          : 'border-slate-200 bg-white hover:border-slate-300'
+          ? 'border-[#94B4C1]/70 bg-[#EAE0CF]/30 hover:border-[#547792]'
+          : 'border-slate-200/80 bg-white hover:border-[#94B4C1]'
       }`}
     >
-      <p className="text-xs font-semibold uppercase tracking-wider text-[#547792]">
-        {label}
-      </p>
+      <p className="text-xs font-medium text-[#547792]">{label}</p>
       <p className="mt-2 text-2xl font-bold tracking-tight text-[#213448] sm:text-3xl">
         {value}
       </p>
@@ -77,42 +75,131 @@ export function Overview() {
   const recentTournaments =
     user.role === ROLES.SUPER_USER
       ? adminOverview?.recentTournaments || []
-      : tournaments.slice(0, 5);
+      : tournaments.slice(0, 6);
 
   const pendingInvitesCount = invites.filter((inv) => inv.status === 'PENDING').length;
 
+  const quickActions =
+    user.role === ROLES.SUPER_USER
+      ? [
+          {
+            title: 'Review BDS Requests',
+            subtitle: 'Approve or decline pending campus coordinator requests.',
+            to: '/dashboard/bds-requests',
+          },
+          {
+            title: 'Manage Tournaments',
+            subtitle: 'Create leagues or group competitions across campuses.',
+            to: '/dashboard/tournaments',
+          },
+          {
+            title: 'Transfer Market',
+            subtitle: 'Open and monitor tournament roster transfer windows.',
+            to: '/dashboard/market',
+          },
+        ]
+      : user.role === ROLES.BDS
+        ? [
+            {
+              title: 'Manage Tournaments',
+              subtitle: `Organize competitions, teams, and fixtures in ${user.campus || 'your campus'}.`,
+              to: '/dashboard/tournaments',
+            },
+            {
+              title: 'Match Center',
+              subtitle: 'Open scheduled or live matches and record match events.',
+              to: '/dashboard/matches',
+            },
+            {
+              title: 'Transfer Market',
+              subtitle: 'Configure market duration windows for your tournaments.',
+              to: '/dashboard/market',
+            },
+          ]
+        : [
+            {
+              title: 'Browse Tournaments',
+              subtitle: `Explore standings, groups, teams, and fixtures in ${user.campus || 'your campus'}.`,
+              to: '/dashboard/tournaments',
+            },
+            {
+              title: 'Team Invitations',
+              subtitle:
+                pendingInvitesCount > 0
+                  ? `${pendingInvitesCount} pending invitation${pendingInvitesCount === 1 ? '' : 's'} awaiting response.`
+                  : 'Check captain squad invitations and updates.',
+              to: '/dashboard/invites',
+            },
+            {
+              title: 'Follow Matches',
+              subtitle: 'Track live scores, match timelines, and recent results.',
+              to: '/dashboard/matches',
+            },
+          ];
+
   return (
     <div className="space-y-6">
+      {/* Calm Welcome Header */}
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div className="min-w-0">
+          <h2 className="truncate text-xl font-bold tracking-tight text-[#213448] sm:text-2xl">
+            Welcome back, {user.firstName || fullName}
+          </h2>
+          <p className="mt-1 text-sm text-[#547792]">
+            {user.role === ROLES.SUPER_USER
+              ? 'Platform-wide overview across all 1337 campuses.'
+              : user.role === ROLES.BDS
+                ? `Campus competition summary for ${user.campus || 'your campus'}.`
+                : `Your active competitions and team invitations in ${user.campus || 'your campus'}.`}
+          </p>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <Link to="/dashboard/tournaments">
+            <Button size="sm" className="!w-auto">
+              {user.role === ROLES.PLAYER ? 'Explore Tournaments' : 'Open Tournaments'}
+            </Button>
+          </Link>
+          {user.role === ROLES.SUPER_USER && (
+            <Link to="/dashboard/bds-requests">
+              <Button variant="outline" size="sm" className="!w-auto">
+                BDS Requests
+              </Button>
+            </Link>
+          )}
+        </div>
+      </div>
+
       {error && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
         >
           <span>{error}</span>
           <button
             type="button"
             onClick={loadOverview}
-            className="font-semibold underline hover:text-red-900"
+            className="cursor-pointer font-semibold underline hover:text-red-900"
           >
             Retry
           </button>
         </div>
       )}
 
-      {/* Role-specific KPI cards */}
+      {/* Role KPI Cards */}
       {user.role === ROLES.SUPER_USER && (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
             label="Pending BDS Requests"
             value={loading ? '—' : stats?.pendingBDSRequests ?? 0}
-            hint="Waiting for Super User review"
+            hint="Waiting for review"
             to="/dashboard/bds-requests"
             highlight={Boolean(stats?.pendingBDSRequests > 0)}
           />
           <StatCard
             label="Awaiting Activation"
             value={loading ? '—' : stats?.awaitingActivationBDS ?? 0}
-            hint="Invitation sent, password pending"
+            hint="Invitation sent"
             to="/dashboard/bds-requests"
           />
           <StatCard
@@ -131,11 +218,11 @@ export function Overview() {
       )}
 
       {user.role === ROLES.BDS && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-3">
           <StatCard
             label="Campus Tournaments"
             value={loading ? '—' : tournaments.length}
-            hint={`Scoped to ${user.campus || 'your campus'}`}
+            hint={user.campus || 'Your campus'}
             to="/dashboard/tournaments"
           />
           <StatCard
@@ -164,7 +251,7 @@ export function Overview() {
           <StatCard
             label="Campus Competitions"
             value={loading ? '—' : tournaments.length}
-            hint={`Open tournaments in ${user.campus || 'your campus'}`}
+            hint={`Active in ${user.campus || 'your campus'}`}
             to="/dashboard/tournaments"
           />
           <StatCard
@@ -177,168 +264,111 @@ export function Overview() {
         </div>
       )}
 
-      {/* Account Summary + Module Card */}
-      <div className="grid gap-5 md:grid-cols-2">
-        <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#547792]">
-            Authenticated Account
-          </p>
-          <h2 className="mt-1 truncate text-xl font-bold tracking-tight text-[#213448]">
-            {fullName}
-          </h2>
-          <dl className="mt-4 space-y-2.5 border-t border-slate-100 pt-4 text-sm">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <dt className="text-[#547792]">Email</dt>
-              <dd className="min-w-0 break-all font-medium text-[#213448]">{user.email}</dd>
+      {/* Primary Workspace Split: Recent Tournaments + Quick Actions & Account */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        <section className="min-w-0 rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6 lg:col-span-7">
+          <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <h3 className="text-base font-bold text-[#213448]">Recent Tournaments</h3>
+              <p className="mt-0.5 text-xs text-[#547792]">
+                {user.role === ROLES.SUPER_USER
+                  ? 'Latest competitions across all campuses.'
+                  : `Competitions in ${user.campus || 'your campus'}.`}
+              </p>
             </div>
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-[#547792]">Role</dt>
-              <dd className="font-semibold text-[#213448]">{getRoleLabel(user.role)}</dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-[#547792]">Status</dt>
-              <dd className="font-medium text-emerald-700">{user.status}</dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-[#547792]">Campus</dt>
-              <dd className="font-medium text-[#213448]">
-                {user.campus || 'All Campuses'}
-              </dd>
-            </div>
-            {user.intraLogin && (
-              <div className="flex items-baseline justify-between gap-4">
-                <dt className="text-[#547792]">42 Intra</dt>
-                <dd className="font-medium text-[#213448]">{user.intraLogin}</dd>
-              </div>
-            )}
-          </dl>
-        </div>
-
-        <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#547792]">
-            Event Modules
-          </p>
-          <h2 className="mt-1 text-xl font-bold tracking-tight text-[#213448]">
-            Platform Availability
-          </h2>
-          <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-[#94B4C1]/60 bg-[#EAE0CF]/35 px-3 py-2.5 sm:px-3.5">
-              <div className="flex min-w-0 flex-1 items-center gap-3">
-                <img
-                  src="/assets/mvp-football.webp"
-                  alt="Football match ball on pitch"
-                  width="960"
-                  height="720"
-                  loading="lazy"
-                  decoding="async"
-                  className="h-10 w-12 shrink-0 rounded-md border border-[#94B4C1]/60 object-cover sm:h-11 sm:w-14"
-                />
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold leading-snug text-[#213448]">
-                    Football Tournaments
-                  </p>
-                  <p className="text-xs leading-snug text-[#547792]">
-                    Current live MVP module
-                  </p>
-                </div>
-              </div>
-              <span className="shrink-0 rounded-full bg-[#213448] px-2.5 py-0.5 text-[11px] font-semibold text-white">
-                Active
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 sm:px-3.5">
-              <div className="flex min-w-0 flex-1 items-center gap-3">
-                <img
-                  src="/assets/vision-campus-court.webp"
-                  alt="Campus outdoor basketball court"
-                  width="800"
-                  height="600"
-                  loading="lazy"
-                  decoding="async"
-                  className="h-10 w-12 shrink-0 rounded-md border border-slate-200 object-cover sm:h-11 sm:w-14"
-                />
-                <div className="min-w-0">
-                  <p className="text-sm font-medium leading-snug text-slate-600">
-                    Basketball &amp; Campus Events
-                  </p>
-                  <p className="text-xs leading-snug text-slate-500">
-                    Future BDS expansion
-                  </p>
-                </div>
-              </div>
-              <span className="shrink-0 rounded-full bg-slate-200 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
-                Planned
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Recent Tournaments */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-base font-bold text-[#213448]">Recent Tournaments</h2>
-            <p className="text-xs text-[#547792]">
-              {user.role === ROLES.SUPER_USER
-                ? 'Latest competitions created across all campuses.'
-                : user.role === ROLES.BDS
-                  ? `Competitions scheduled in ${user.campus || 'your campus'}.`
-                  : `Upcoming and active competitions in ${user.campus || 'your campus'}.`}
-            </p>
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-            {user.role === ROLES.SUPER_USER && (
-              <Link to="/dashboard/bds-requests" className="w-full sm:w-auto">
-                <Button variant="outline" size="sm" className="sm:w-auto">
-                  Review BDS Requests
-                </Button>
-              </Link>
-            )}
-            <Link to="/dashboard/tournaments" className="w-full sm:w-auto">
-              <Button size="sm" className="sm:w-auto">
-                {user.role === ROLES.PLAYER ? 'View Tournaments' : 'Manage Tournaments'}
-              </Button>
+            <Link
+              to="/dashboard/tournaments"
+              className="text-xs font-semibold text-[#547792] transition-colors hover:text-[#213448]"
+            >
+              View all &rarr;
             </Link>
           </div>
-        </div>
 
-        {loading ? (
-          <p className="mt-4 text-sm text-[#547792]">Loading tournaments...</p>
-        ) : recentTournaments.length === 0 ? (
-          <p className="mt-4 text-sm text-[#547792]">
-            No tournaments have been created yet.
-          </p>
-        ) : (
-          <div className="mt-4 divide-y divide-slate-100">
-            {recentTournaments.map((item) => {
-              const statusStyle = getStatusBadgeStyle(item.status);
-              return (
+          {loading ? (
+            <p className="mt-5 text-sm text-[#547792]">Loading tournaments...</p>
+          ) : recentTournaments.length === 0 ? (
+            <p className="mt-5 text-sm text-[#547792]">
+              No tournaments have been created yet.
+            </p>
+          ) : (
+            <div className="mt-3 divide-y divide-slate-100">
+              {recentTournaments.map((item) => {
+                const statusStyle = getStatusBadgeStyle(item.status);
+                return (
+                  <Link
+                    key={item.id}
+                    to={`/dashboard/tournaments/${item.id}`}
+                    className="flex flex-col justify-between gap-2 rounded-xl px-2.5 py-3 transition-colors hover:bg-[#F7F9FB] sm:flex-row sm:items-center"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-[#213448]">
+                        {item.name}
+                      </p>
+                      <p className="mt-0.5 text-xs text-[#547792]">
+                        {item.campus} · {item.format === 'LIGA' ? 'League' : 'Groups'} ·{' '}
+                        {item.teamCount} teams · {new Date(item.startDate).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <span
+                      className={`w-fit shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusStyle.lightClasses}`}
+                    >
+                      {statusStyle.label}
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <div className="space-y-5 lg:col-span-5">
+          {/* Quick Actions */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6">
+            <h3 className="text-base font-bold text-[#213448]">Quick Actions</h3>
+            <div className="mt-3 space-y-2">
+              {quickActions.map((action) => (
                 <Link
-                  key={item.id}
-                  to={`/dashboard/tournaments/${item.id}`}
-                  className="flex flex-col justify-between gap-2 rounded-lg px-2 py-3 transition hover:bg-slate-50 sm:flex-row sm:items-center"
+                  key={action.to + action.title}
+                  to={action.to}
+                  className="group flex items-center justify-between gap-3 rounded-xl border border-slate-200/75 bg-[#F7F9FB]/60 px-3.5 py-3 transition-colors hover:border-[#94B4C1] hover:bg-white"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-[#213448]">
-                      {item.name}
-                    </p>
-                    <p className="text-xs text-[#547792]">
-                      {item.campus} · {item.format} · {item.teamCount} teams · Starts{' '}
-                      {new Date(item.startDate).toLocaleDateString()}
-                    </p>
+                    <p className="text-sm font-semibold text-[#213448]">{action.title}</p>
+                    <p className="mt-0.5 text-xs text-[#547792]">{action.subtitle}</p>
                   </div>
-                  <span
-                    className={`w-fit shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusStyle.lightClasses}`}
-                  >
-                    {statusStyle.label}
+                  <span className="shrink-0 text-sm text-[#547792] transition-transform group-hover:translate-x-0.5 group-hover:text-[#213448]">
+                    &rarr;
                   </span>
                 </Link>
-              );
-            })}
-          </div>
-        )}
+              ))}
+            </div>
+          </section>
+
+          {/* Compact Account Details */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6">
+            <h3 className="text-sm font-bold text-[#213448]">Account Summary</h3>
+            <dl className="mt-3 space-y-2 border-t border-slate-100 pt-3 text-xs">
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-[#547792]">Email</dt>
+                <dd className="min-w-0 truncate font-medium text-[#213448]">{user.email}</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-[#547792]">Role</dt>
+                <dd className="font-semibold text-[#213448]">{getRoleLabel(user.role)}</dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-[#547792]">Campus</dt>
+                <dd className="font-medium text-[#213448]">{user.campus || 'All Campuses'}</dd>
+              </div>
+              {user.intraLogin && (
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="text-[#547792]">42 Intra</dt>
+                  <dd className="font-medium text-[#213448]">@{user.intraLogin}</dd>
+                </div>
+              )}
+            </dl>
+          </section>
+        </div>
       </div>
     </div>
   );

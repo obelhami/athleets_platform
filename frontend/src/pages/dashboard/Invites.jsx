@@ -113,19 +113,19 @@ export function Invites() {
   }
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
-      <div className="mb-4 flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6">
+      <div className="mb-5 flex flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h2 className="text-lg font-bold tracking-tight text-[#213448]">
-            Your Team Invitations
+            Team Invitations
           </h2>
-          <p className="text-sm text-[#547792]">
-            Invitations received from team captains. Accept an invitation to join the squad.
+          <p className="mt-0.5 text-sm text-[#547792]">
+            Invitations from team captains. Accept an invitation to join the squad.
           </p>
         </div>
-        <div className="w-full sm:w-28">
-          <Button variant="outline" size="sm" onClick={loadInvites} disabled={loading}>
-            Refresh
+        <div className="w-full sm:w-auto">
+          <Button variant="outline" size="sm" className="sm:!w-auto" onClick={loadInvites} disabled={loading}>
+            {loading ? 'Refreshing...' : 'Refresh'}
           </Button>
         </div>
       </div>

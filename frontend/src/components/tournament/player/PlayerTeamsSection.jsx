@@ -128,35 +128,35 @@ export function PlayerTeamsSection({
             return (
               <article
                 key={team.id}
-                className={`flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border bg-white shadow-2xs transition ${isMine
-                  ? 'border-[#213448] ring-2 ring-[#94B4C1]/50'
-                  : 'border-slate-200 hover:border-[#547792] hover:shadow-md'
+                className={`flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border bg-white transition ${isMine
+                  ? 'border-[#213448] ring-2 ring-[#94B4C1]/45'
+                  : 'border-slate-200/80 hover:border-[#94B4C1] hover:shadow-sm'
                   }`}
               >
-                {/* Club Dark Navy Banner */}
-                <div className={`relative px-5 pb-4 pt-4 text-white ${theme.heroBg}`}>
-                  <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${theme.heroAccentBar}`} />
+                {/* Accent Hairline + Clean Club Header */}
+                <div className={`h-1 w-full bg-gradient-to-r ${theme.heroAccentBar}`} />
+                <div className="border-b border-slate-100 px-5 pb-4 pt-4">
                   <div className="flex flex-wrap items-start justify-between gap-2.5 sm:flex-nowrap sm:gap-3">
                     <div className="flex min-w-0 items-center gap-3">
                       <TeamCrest team={team} size="md" />
                       <div className="min-w-0">
-                        <h4 className="break-words text-base font-extrabold tracking-tight text-white">
+                        <h4 className="break-words text-base font-bold tracking-tight text-[#213448]">
                           {team.name}
                         </h4>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           {isLeague ? (
-                            <span className="rounded bg-white/15 px-2 py-0.5 text-[10px] font-bold text-[#EAE0CF]">
+                            <span className="rounded-md bg-[#EAE0CF]/60 px-2 py-0.5 text-[10px] font-semibold text-[#213448]">
                               Single League
                             </span>
                           ) : (
                             groupName && (
-                              <span className="rounded bg-white/15 px-2 py-0.5 text-[10px] font-bold text-[#EAE0CF]">
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-[#547792]">
                                 {groupName}
                               </span>
                             )
                           )}
                           {isMine && (
-                            <span className="rounded bg-[#EAE0CF] px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#213448]">
+                            <span className="rounded-md bg-[#213448] px-2 py-0.5 text-[10px] font-bold uppercase text-[#EAE0CF]">
                               My Club
                             </span>
                           )}
@@ -165,9 +165,9 @@ export function PlayerTeamsSection({
                     </div>
 
                     <span
-                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${isReady
-                        ? 'border-emerald-300/60 bg-emerald-500/20 text-emerald-100'
-                        : 'border-[#EAE0CF]/40 bg-white/10 text-[#EAE0CF]'
+                      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${isReady
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-[#94B4C1]/40 bg-[#EAE0CF]/45 text-[#213448]'
                         }`}
                     >
                       {isReady ? 'Ready' : 'Building'}

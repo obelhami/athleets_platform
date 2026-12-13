@@ -336,113 +336,107 @@ export function Market() {
 
   return (
     <div className="space-y-6">
-      {/* Tournament-Specific Market Control Hero */}
-      <section className="relative overflow-hidden rounded-2xl border border-[#213448]/15 bg-gradient-to-br from-[#142038] via-[#213448] to-[#2c4761] px-5 py-6 text-white shadow-md sm:px-7">
-        <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#94B4C1] via-[#EAE0CF] to-[#547792]" />
-
-        <div className="relative flex flex-col gap-5">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div className="min-w-0 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-block rounded-full border border-[#94B4C1]/40 bg-white/10 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#EAE0CF]">
-                  Tournament Market Control
-                </span>
-                {selectedTournament && (
-                  <span
-                    data-testid="market-page-status-badge"
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-wider ${
-                      isOpen
-                        ? 'border-emerald-300 bg-emerald-400 text-[#213448]'
-                        : 'border-white/25 bg-white/10 text-[#EAE0CF]'
-                    }`}
-                  >
-                    <span
-                      className={`h-2 w-2 rounded-full ${
-                        isOpen ? 'animate-pulse bg-emerald-900' : 'bg-[#94B4C1]'
-                      }`}
-                    />
-                    {loading ? 'Checking...' : isOpen ? 'OPEN' : 'CLOSED'}
-                  </span>
-                )}
-              </div>
-
-              <h2
-                data-testid="market-selected-tournament-name"
-                className="break-words text-2xl font-extrabold tracking-tight text-white sm:text-3xl"
-              >
-                {selectedTournament ? selectedTournament.name : 'Select a Tournament'}
-              </h2>
-              <p className="max-w-2xl text-xs leading-relaxed text-[#94B4C1] sm:text-sm">
-                Each tournament has its own independent market session. Opening a market notifies
-                only that tournament&apos;s participating players and captains, plus a 15-minute
-                closing reminder.
-              </p>
-            </div>
-
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+      {/* Tournament-Specific Market Control Header */}
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-[#547792]">
+                Tournament Transfer Market
+              </span>
               {selectedTournament && (
-                <Link
-                  to={`/dashboard/tournaments/${selectedTournament.id}`}
-                  className="inline-flex min-h-[40px] items-center justify-center rounded-lg border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-bold text-[#EAE0CF] transition hover:bg-white/20"
+                <span
+                  data-testid="market-page-status-badge"
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                    isOpen
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                      : 'border-slate-200 bg-slate-100 text-[#547792]'
+                  }`}
                 >
-                  Open Tournament &rarr;
-                </Link>
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      isOpen ? 'animate-pulse bg-emerald-500' : 'bg-slate-400'
+                    }`}
+                  />
+                  {loading ? 'Checking...' : isOpen ? 'OPEN' : 'CLOSED'}
+                </span>
               )}
-              <button
-                type="button"
-                onClick={() => loadMarket()}
-                disabled={loading || !selectedTournamentId}
-                className="inline-flex min-h-[40px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-4 py-2 text-xs font-bold text-white transition hover:bg-white/20 disabled:opacity-60"
-              >
-                <span>{loading ? 'Syncing...' : 'Refresh'}</span>
-              </button>
             </div>
+
+            <h2
+              data-testid="market-selected-tournament-name"
+              className="break-words text-xl font-bold tracking-tight text-[#213448] sm:text-2xl"
+            >
+              {selectedTournament ? selectedTournament.name : 'Select a Tournament'}
+            </h2>
+            <p className="max-w-2xl text-sm text-[#547792]">
+              Each tournament manages an independent transfer market session and notifies its participants.
+            </p>
           </div>
 
-          {/* Tournament Switcher Bar */}
-          <div className="flex flex-col gap-3 rounded-xl border border-white/15 bg-white/5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0 flex-1 space-y-1">
-              <label
-                htmlFor="market-tournament-selector"
-                className="block text-[10px] font-bold uppercase tracking-widest text-[#94B4C1]"
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {selectedTournament && (
+              <Link
+                to={`/dashboard/tournaments/${selectedTournament.id}`}
+                className="inline-flex min-h-[36px] items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#213448] transition hover:border-[#94B4C1] hover:bg-slate-50"
               >
-                Selected Tournament
-              </label>
-              {loadingTournaments ? (
-                <p className="text-xs text-[#EAE0CF]">Loading tournaments...</p>
-              ) : tournaments.length === 0 ? (
-                <p className="text-xs text-[#EAE0CF]">No tournaments available.</p>
-              ) : (
-                <select
-                  id="market-tournament-selector"
-                  data-testid="market-tournament-select"
-                  value={selectedTournamentId}
-                  onChange={(e) => setSelectedTournamentId(e.target.value)}
-                  className="w-full max-w-md rounded-lg border border-white/25 bg-[#182736] px-3 py-2 text-sm font-bold text-[#EAE0CF] focus:border-[#EAE0CF] focus:outline-none"
-                >
-                  {tournaments.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.campus} · {t.format})
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
+                Open Tournament &rarr;
+              </Link>
+            )}
+            <button
+              type="button"
+              onClick={() => loadMarket()}
+              disabled={loading || !selectedTournamentId}
+              className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#213448] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#2c445e] disabled:opacity-60"
+            >
+              <span>{loading ? 'Syncing...' : 'Refresh'}</span>
+            </button>
+          </div>
+        </div>
 
-            {selectedTournament && tournamentStatusStyle && (
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 font-semibold text-[#EAE0CF]">
-                  {selectedTournament.campus} Campus
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-bold ${tournamentStatusStyle.classes}`}
-                >
-                  <span className={`h-1.5 w-1.5 rounded-full ${tournamentStatusStyle.dot}`} />
-                  {tournamentStatusStyle.label}
-                </span>
-              </div>
+        {/* Tournament Switcher Bar */}
+        <div className="mt-5 flex flex-col gap-3 rounded-xl border border-slate-200/80 bg-[#F7F9FB] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 flex-1 space-y-1">
+            <label
+              htmlFor="market-tournament-selector"
+              className="block text-xs font-medium text-[#547792]"
+            >
+              Selected Tournament
+            </label>
+            {loadingTournaments ? (
+              <p className="text-xs text-[#213448]">Loading tournaments...</p>
+            ) : tournaments.length === 0 ? (
+              <p className="text-xs text-[#547792]">No tournaments available.</p>
+            ) : (
+              <select
+                id="market-tournament-selector"
+                data-testid="market-tournament-select"
+                value={selectedTournamentId}
+                onChange={(e) => setSelectedTournamentId(e.target.value)}
+                className="w-full max-w-md rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-[#213448] focus:border-[#547792] focus:outline-none focus:ring-3 focus:ring-[#94B4C1]/30"
+              >
+                {tournaments.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} ({t.campus} · {t.format})
+                  </option>
+                ))}
+              </select>
             )}
           </div>
+
+          {selectedTournament && tournamentStatusStyle && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 font-medium text-[#547792]">
+                {selectedTournament.campus} Campus
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-semibold ${tournamentStatusStyle.lightClasses}`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${tournamentStatusStyle.dot}`} />
+                {tournamentStatusStyle.label}
+              </span>
+            </div>
+          )}
         </div>
       </section>
 

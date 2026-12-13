@@ -269,23 +269,21 @@ export function MatchCenter() {
   return (
     <div className="space-y-6">
       {/* Match Broadcast Header */}
-      <section className="relative overflow-hidden rounded-2xl border border-[#213448]/15 bg-gradient-to-br from-[#142038] via-[#213448] to-[#2c4761] p-5 text-white shadow-md sm:p-7">
-        <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#94B4C1] via-[#EAE0CF] to-[#547792]" />
-
-        <div className="relative space-y-6">
+      <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-[#213448] p-5 text-white shadow-xs sm:p-7">
+        <div className="space-y-5">
           {/* Top Breadcrumb + Refresh */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <Link
                 to="/dashboard/matches"
-                className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-[#EAE0CF] transition hover:bg-white/15"
+                className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#EAE0CF] transition hover:bg-white/15"
               >
                 &larr; Matches
               </Link>
               {match.tournament && (
                 <Link
                   to={`/dashboard/tournaments/${match.tournament.id}`}
-                  className="inline-flex min-h-[34px] max-w-full items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-[#94B4C1] transition hover:bg-white/15 hover:text-white"
+                  className="inline-flex min-h-[34px] max-w-full items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-[#94B4C1] transition hover:bg-white/15 hover:text-white"
                 >
                   <span className="truncate">{match.tournament.name}</span>
                 </Link>
@@ -294,7 +292,7 @@ export function MatchCenter() {
 
             <div className="flex items-center gap-2">
               <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-extrabold uppercase tracking-wider ${statusMeta.badgeClasses}`}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold uppercase tracking-wider ${statusMeta.badgeClasses}`}
               >
                 {isLive && (
                   <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />
@@ -304,7 +302,7 @@ export function MatchCenter() {
               <button
                 type="button"
                 onClick={loadMatch}
-                className="inline-flex min-h-[34px] items-center rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20"
+                className="inline-flex min-h-[34px] cursor-pointer items-center rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20"
               >
                 Refresh
               </button>
@@ -313,7 +311,7 @@ export function MatchCenter() {
 
           {/* Competition Meta */}
           <div className="text-center text-xs text-[#94B4C1]">
-            <p className="font-bold uppercase tracking-wider text-[#EAE0CF]">
+            <p className="font-semibold text-[#EAE0CF]">
               {match.tournament?.name || 'Tournament'}
               {match.group?.name ? ` · ${match.group.name}` : ''}
               {' · '}
@@ -326,28 +324,26 @@ export function MatchCenter() {
           </div>
 
           {/* Scoreboard */}
-          <div className="grid grid-cols-1 items-center gap-4 rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur-xs sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:p-6">
+          <div className="grid grid-cols-1 items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.06] p-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:p-6">
             {/* Home Team */}
             <div className="flex min-w-0 items-center justify-center gap-3 sm:justify-end sm:text-right">
               <div className="order-2 min-w-0 sm:order-1">
-                <p className="break-words text-base font-extrabold tracking-tight text-white sm:text-xl lg:text-2xl">
+                <p className="break-words text-base font-bold tracking-tight text-white sm:text-xl">
                   {match.homeTeam?.name || 'Home Club'}
                 </p>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94B4C1]">
-                  Home Team
-                </p>
+                <p className="text-[11px] text-[#94B4C1]">Home Team</p>
               </div>
               <div className="order-1 shrink-0 sm:order-2">
                 <TeamCrest team={match.homeTeam} size="lg" />
               </div>
             </div>
 
-            {/* Large Score Box */}
-            <div className="mx-auto flex shrink-0 flex-col items-center justify-center rounded-2xl border border-white/20 bg-[#142038] px-5 py-2.5 shadow-lg sm:px-6 sm:py-3">
-              <span className="whitespace-nowrap text-3xl font-black tracking-widest text-[#EAE0CF] sm:text-4xl">
+            {/* Score Box */}
+            <div className="mx-auto flex shrink-0 flex-col items-center justify-center rounded-2xl border border-white/15 bg-black/25 px-5 py-2.5 sm:px-6 sm:py-3">
+              <span className="whitespace-nowrap text-3xl font-extrabold tracking-widest text-[#EAE0CF] sm:text-4xl">
                 {match.homeScore ?? 0} <span className="text-[#94B4C1]">–</span> {match.awayScore ?? 0}
               </span>
-              <span className="mt-1 text-[10px] font-bold uppercase tracking-widest text-[#94B4C1]">
+              <span className="mt-0.5 text-[10px] font-semibold uppercase tracking-widest text-[#94B4C1]">
                 {isLive ? 'Live Score' : isFinished ? 'Final Score' : 'Score'}
               </span>
             </div>
@@ -358,25 +354,23 @@ export function MatchCenter() {
                 <TeamCrest team={match.awayTeam} size="lg" />
               </div>
               <div className="min-w-0">
-                <p className="break-words text-base font-extrabold tracking-tight text-white sm:text-xl lg:text-2xl">
+                <p className="break-words text-base font-bold tracking-tight text-white sm:text-xl">
                   {match.awayTeam?.name || 'Away Club'}
                 </p>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94B4C1]">
-                  Away Team
-                </p>
+                <p className="text-[11px] text-[#94B4C1]">Away Team</p>
               </div>
             </div>
           </div>
 
           {isFinished && (
             <div className="flex flex-wrap items-center justify-center gap-2.5 text-center">
-              <span className="inline-flex items-center gap-2 rounded-full border border-[#EAE0CF]/40 bg-[#EAE0CF]/15 px-4 py-1 text-xs font-extrabold text-[#EAE0CF]">
+              <span className="inline-flex items-center gap-2 rounded-full border border-[#EAE0CF]/35 bg-[#EAE0CF]/15 px-4 py-1 text-xs font-semibold text-[#EAE0CF]">
                 {winnerName ? `Full Time · Winner: ${winnerName}` : 'Full Time · Match Drawn'}
               </span>
               {match.stage === 'GROUP' && match.tournament?.id && (
                 <Link
                   to={`/dashboard/tournaments/${match.tournament.id}`}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#EAE0CF] px-3.5 py-1 text-xs font-extrabold text-[#213448] transition hover:bg-white"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#EAE0CF] px-3.5 py-1 text-xs font-bold text-[#213448] transition hover:bg-white"
                 >
                   View Standings &amp; Knockout Bracket &rarr;
                 </Link>
@@ -406,13 +400,11 @@ export function MatchCenter() {
 
       {/* Organizer Live Management Bar (STRICTLY hidden for PLAYER or unauthorized BDS) */}
       {canManage && (
-        <section className="rounded-2xl border-2 border-[#213448] bg-white p-5 shadow-2xs">
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
-                Match Control Panel
-              </p>
-              <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">
+              <p className="text-xs font-medium text-[#547792]">Match Controls</p>
+              <h3 className="mt-0.5 text-base font-bold text-[#213448]">
                 {isScheduled
                   ? isTournamentInProgress
                     ? 'Ready to Kick Off'

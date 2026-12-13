@@ -727,34 +727,16 @@ export function PlayerTournamentView({ tournamentId, user }) {
 
   return (
     <div className="flex w-full min-w-0 flex-1 flex-col">
-      {/* Full-Width Broadcast Competition Header */}
-      <section className="w-full bg-[#152436]">
-        <div className={`relative w-full ${theme.heroBg} px-4 pb-6 pt-5 text-white sm:px-6 sm:pb-7 sm:pt-6 lg:px-10 xl:px-12`}>
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-            <svg
-              viewBox="0 0 900 320"
-              preserveAspectRatio="none"
-              className="h-full w-full opacity-25"
-            >
-              <defs>
-                <linearGradient id="player-stadium-light" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#EAE0CF" stopOpacity="0.32" />
-                  <stop offset="100%" stopColor="#94B4C1" stopOpacity="0" />
-                </linearGradient>
-              </defs>
-              <polygon points="540,0 900,0 900,320 400,320" fill="url(#player-stadium-light)" />
-              <circle cx="755" cy="160" r="120" fill="none" stroke="#94B4C1" strokeWidth="1.2" strokeOpacity="0.4" />
-              <circle cx="755" cy="160" r="54" fill="none" stroke="#EAE0CF" strokeWidth="1" strokeOpacity="0.3" />
-              <line x1="0" y1="278" x2="900" y2="278" stroke="#94B4C1" strokeWidth="1" strokeOpacity="0.28" />
-            </svg>
-            <div className={`absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r ${theme.heroAccentBar}`} />
-          </div>
+      {/* Full-Width Competition Hero */}
+      <section className="w-full bg-[#213448]">
+        <div className="relative w-full bg-[#213448] px-4 pb-6 pt-5 text-white sm:px-6 sm:pb-7 sm:pt-6 lg:px-10 xl:px-12">
+          <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${theme.heroAccentBar}`} />
 
           <div className="relative space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-[#EAE0CF]/85">
+              <span className="inline-flex items-center gap-2 text-xs font-medium text-[#94B4C1]">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#EAE0CF]" />
-                {tournament.campus} · Competition Hub
+                {tournament.campus} Campus
               </span>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -904,10 +886,10 @@ export function PlayerTournamentView({ tournamentId, user }) {
         </div>
       </section>
 
-      {/* Sticky Full-Width Dark Navy Broadcast Navigation Bar */}
+      {/* Sticky Full-Width Navigation Bar */}
       <nav
         aria-label="Player tournament sections"
-        className="sticky top-14 z-20 w-full border-b border-white/10 bg-[#1a2c40]/95 px-3.5 py-2.5 shadow-sm backdrop-blur-md sm:px-6 lg:px-10 xl:px-12"
+        className="sticky top-14 z-20 w-full border-b border-slate-200/80 bg-white/95 px-3.5 py-2.5 shadow-2xs backdrop-blur-md sm:px-6 lg:px-10 xl:px-12"
       >
           <div
             role="tablist"
@@ -922,19 +904,19 @@ export function PlayerTournamentView({ tournamentId, user }) {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold tracking-tight transition sm:px-4 sm:text-sm ${active
-                    ? 'bg-[#EAE0CF] text-[#213448] shadow-sm'
+                  className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold tracking-tight transition sm:px-4 sm:text-sm ${active
+                    ? theme.activeTabClasses
                     : tab.highlight
-                      ? 'border border-[#EAE0CF]/40 bg-white/5 text-[#EAE0CF] hover:bg-white/15'
-                      : 'text-[#94B4C1] hover:bg-white/10 hover:text-white'
+                      ? 'border border-[#94B4C1]/60 bg-[#EAE0CF]/35 text-[#213448] hover:bg-[#EAE0CF]/60'
+                      : 'text-[#547792] hover:bg-slate-100/80 hover:text-[#213448]'
                     }`}
                 >
                   <span>{tab.label}</span>
                   {tab.badge !== undefined && tab.badge !== null && (
                     <span
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${active
-                        ? 'bg-[#213448] text-[#EAE0CF]'
-                        : 'bg-white/10 text-[#EAE0CF]'
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${active
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-200/80 text-[#213448]'
                         }`}
                     >
                       {tab.badge}

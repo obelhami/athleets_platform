@@ -252,18 +252,16 @@ export function GroupsTab({
               return (
                 <section
                   key={group.id}
-                  className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs"
+                  className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white"
                 >
-                  <div
-                    className={`flex items-center justify-between gap-3 px-5 py-3.5 text-white ${theme.groupHeaderBg}`}
-                  >
+                  <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-3.5">
                     <div className="min-w-0">
-                      <h4 className="truncate text-base font-extrabold tracking-tight">
+                      <h4 className="truncate text-base font-bold tracking-tight text-[#213448]">
                         {group.name}
                       </h4>
-                      <p className="truncate text-[11px] text-[#94B4C1]">{tournament.name}</p>
+                      <p className="truncate text-xs text-[#547792]">{tournament.name}</p>
                     </div>
-                    <span className="shrink-0 rounded-full border border-white/25 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-[#EAE0CF]">
+                    <span className="shrink-0 rounded-full border border-slate-200 bg-[#F7F9FB] px-2.5 py-0.5 text-[11px] font-semibold text-[#213448]">
                       {assignedTeams.length} {assignedTeams.length === 1 ? 'Club' : 'Clubs'}
                     </span>
                   </div>

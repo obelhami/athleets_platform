@@ -11,8 +11,17 @@ html {
 }
 
 body {
+  background-color: #f7f9fb;
+  color: #213448;
   overflow-x: clip;
   max-width: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background-color: rgba(148, 180, 193, 0.28);
+  color: #213448;
 }
 
 code {

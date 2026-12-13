@@ -102,28 +102,26 @@ export function MatchCard({
             : 'border-slate-200'
       }`}
     >
-      {/* Match Broadcast Strip */}
-      <div
-        className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[11px] font-bold text-white sm:px-4 ${theme.groupHeaderBg}`}
-      >
+      {/* Clean Fixture Header Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-[#F7F9FB]/80 px-3.5 py-2.5 text-xs sm:px-4">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="break-words">
+          <span className="break-words font-semibold text-[#213448]">
             {stageLabel} · Round {match.roundNumber}
           </span>
           {match.legNumber && (
-            <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-[#EAE0CF]">
+            <span className="rounded-md bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-semibold text-[#213448]">
               Leg {match.legNumber}
             </span>
           )}
           {!isLeague && match.group?.name && (
-            <span className="rounded bg-[#EAE0CF]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#EAE0CF]">
+            <span className="rounded-md bg-[#EAE0CF]/70 px-1.5 py-0.5 text-[10px] font-semibold text-[#213448]">
               {match.group.name}
             </span>
           )}
         </div>
 
         <span
-          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${statusBadge.headerClasses}`}
+          className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${statusBadge.classes}`}
         >
           {statusBadge.shortLabel}
         </span>
