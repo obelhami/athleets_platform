@@ -24,7 +24,6 @@ export function PlayerTeamsSection({
 }) {
   const isLeague = tournament.format === 'LIGA';
   const [searchQuery, setSearchQuery] = useState('');
-  const [expandedTeamId, setExpandedTeamId] = useState(initialExpandedTeamId);
 
   const dbTeamCount = tournament._count?.teams ?? teams.length;
 
@@ -34,12 +33,11 @@ export function PlayerTeamsSection({
     return teams.filter((team) => {
       const teamName = (team.name || '').toLowerCase();
       const groupName = isLeague ? '' : (resolveGroupName(team.groupId) || '').toLowerCase();
-      const memberHit = (team.members || []).some((m) => {
-        const u = m.user;
-        const full = `${u?.firstName || ''} ${u?.lastName || ''} ${u?.intraLogin || ''}`.toLowerCase();
-        return full.includes(q);
-      });
-      return teamName.includes(q) || groupName.includes(q) || memberHit;
+      const captain = getTeamCaptainMember(team)?.user;
+      const captainStr = captain
+        ? `${captain.firstName || ''} ${captain.lastName || ''} ${captain.intraLogin || ''}`.toLowerCase()
+        : '';
+      return teamName.includes(q) || groupName.includes(q) || captainStr.includes(q);
     });
   }, [teams, searchQuery, resolveGroupName, isLeague]);
 
@@ -62,10 +60,10 @@ export function PlayerTeamsSection({
           <div className="w-full sm:w-64">
             <Input
               id="player-teams-search"
-              label="Search clubs or players"
+              label="Search clubs or captains"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Club name or @intra..."
+              placeholder="Club name or captain..."
             />
           </div>
         )}
@@ -126,7 +124,6 @@ export function PlayerTeamsSection({
             const isReady = rosterCount >= minPlayers;
             const fillPct = Math.min(100, Math.round((rosterCount / maxPlayers) * 100));
             const isMine = myTeamId && team.id === myTeamId;
-            const isExpanded = expandedTeamId === team.id;
 
             return (
               <article
@@ -231,62 +228,6 @@ export function PlayerTeamsSection({
                         <p className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5 text-xs text-[#547792]">
                           Captain not yet assigned
                         </p>
-                      )}
-                    </div>
-
-                    {/* Squad Roster List (expandable) */}
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#547792]">
-                          Squad ({members.length})
-                        </p>
-                        {members.length > 4 && (
-                          <button
-                            type="button"
-                            onClick={() => setExpandedTeamId(isExpanded ? '' : team.id)}
-                            className="text-[11px] font-bold text-[#547792] underline hover:text-[#213448]"
-                          >
-                            {isExpanded ? 'Show less' : `View all ${members.length}`}
-                          </button>
-                        )}
-                      </div>
-
-                      {members.length === 0 ? (
-                        <p className="mt-1.5 text-xs text-[#547792]">No players on roster yet.</p>
-                      ) : (
-                        <div className="mt-2 space-y-2">
-                          {(isExpanded ? members : members.slice(0, 4)).map((member) => {
-                            const p = member.user;
-                            const uid = p?.id || member.userId;
-                            const memberStats = uid ? playerStatsById[uid] || null : null;
-                            const memberCardTheme = uid
-                              ? playerCardThemesById[uid] || 'elite'
-                              : 'elite';
-                            return (
-                              <FootballPlayerCard
-                                key={member.id || uid}
-                                variant="compact"
-                                theme={memberCardTheme}
-                                player={p}
-                                role={member.role}
-                                team={team}
-                                stats={memberStats}
-                                onClick={() =>
-                                  onOpenPlayer({
-                                    user: p,
-                                    role: member.role,
-                                    team,
-                                    teamName: team.name,
-                                    groupName,
-                                    joinedAt: member.joinedAt,
-                                    stats: memberStats,
-                                    cardTheme: memberCardTheme,
-                                  })
-                                }
-                              />
-                            );
-                          })}
-                        </div>
                       )}
                     </div>
                   </div>

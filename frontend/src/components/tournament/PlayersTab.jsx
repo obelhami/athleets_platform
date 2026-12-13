@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Button } from '../Button';
 import { Input } from '../Input';
-import { isTeamCaptainForUser, isTournamentOrganizer } from '../../utils/permissions';
+import {
+  canManageTeamRoster,
+  isTeamCaptainForUser,
+  isTournamentOrganizer,
+} from '../../utils/permissions';
 import { FootballPlayerCard } from './FootballPlayerCard';
 import { TeamSelect } from './selectors/TeamSelect';
 import { useToast } from '../../context/ToastContext';
@@ -47,6 +51,7 @@ export function PlayersTab({
   const [searchQuery, setSearchQuery] = useState('');
   const [captainsOnly, setCaptainsOnly] = useState(false);
   const [eligibleSearch, setEligibleSearch] = useState('');
+  const [addPlayerSearch, setAddPlayerSearch] = useState('');
   const [selectedEligibleId, setSelectedEligibleId] = useState('');
   const [addingMember, setAddingMember] = useState(false);
 
@@ -60,6 +65,7 @@ export function PlayersTab({
     isAuthorizedCaptain && !isTerminalStatus && (isRegistrationOpen || isMarketOpen);
   const isRosterAdditionWindowOpen =
     !isTerminalStatus && (isRegistrationOpen || isMarketOpen);
+  const canManageAnyTeam = canManageTeamRoster(user, null, tournament);
 
   const filteredEligiblePlayers = useMemo(() => {
     const q = eligibleSearch.trim().toLowerCase();
@@ -142,6 +148,9 @@ export function PlayersTab({
   }, [allPlayerEntries, selectedTeamId, captainsOnly, searchQuery]);
 
   const activeTeam = teams.find((t) => t.id === selectedTeamId) || null;
+  const canAddToActiveTeam = Boolean(
+    activeTeam && canManageTeamRoster(user, activeTeam, tournament) && isRosterAdditionWindowOpen
+  );
   const teamAddCandidates = useMemo(() => {
     if (!activeTeam) return [];
     const memberIds = new Set(
@@ -149,6 +158,15 @@ export function PlayersTab({
     );
     return (eligiblePlayers || []).filter((player) => !memberIds.has(player.id));
   }, [activeTeam, eligiblePlayers]);
+  const filteredTeamAddCandidates = useMemo(() => {
+    const q = addPlayerSearch.trim().replace(/^@+/, '').toLowerCase();
+    if (!q) return teamAddCandidates;
+    return teamAddCandidates.filter((p) => {
+      const fullName = `${p.firstName || ''} ${p.lastName || ''}`.toLowerCase();
+      const login = (p.intraLogin || '').toLowerCase();
+      return fullName.includes(q) || login.includes(q);
+    });
+  }, [teamAddCandidates, addPlayerSearch]);
 
   return (
     <div className="space-y-6">
@@ -330,15 +348,22 @@ export function PlayersTab({
         )}
       </div>
 
-      {activeTeam && (isOrganizer || captainTeam?.id === activeTeam.id) && (
-        <section className="rounded-2xl border border-[#94B4C1]/70 bg-white p-4 shadow-2xs sm:p-6">
+      {((activeTeam && canManageTeamRoster(user, activeTeam, tournament)) ||
+        (canManageAnyTeam && teams.length > 0)) && (
+        <section
+          id="add-player-panel"
+          data-testid="add-player-panel"
+          className="rounded-2xl border border-[#94B4C1]/70 bg-white p-4 shadow-2xs sm:p-6"
+        >
           <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-4">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
-                Add Player · {activeTeam.name}
+                {activeTeam ? `Add Player · ${activeTeam.name}` : 'Add Player to Club'}
               </p>
               <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">
-                Select an eligible platform player
+                {activeTeam
+                  ? 'Select an eligible platform player'
+                  : 'Choose a club to add players to its squad'}
               </h3>
             </div>
             {!isRegistrationOpen && isMarketOpen && !isTerminalStatus && (
@@ -347,8 +372,25 @@ export function PlayersTab({
               </span>
             )}
           </div>
-          {!(isOrganizer ? isRosterAdditionWindowOpen : canCaptainAddPlayer) &&
-            !loadingMarketStatus ? (
+
+          {!activeTeam ? (
+            <div className="mt-4 max-w-md">
+              <TeamSelect
+                id="players-add-team-select"
+                label="Target Club"
+                teams={teams}
+                value={selectedTeamId}
+                onChange={(teamId) => {
+                  setSelectedTeamId(teamId);
+                  setSelectedEligibleId('');
+                }}
+                resolveGroupName={resolveGroupName}
+                hideGroupLabels={isLeague}
+                allowClear
+                emptyMessage="No clubs registered in this tournament yet."
+              />
+            </div>
+          ) : !isRosterAdditionWindowOpen && !loadingMarketStatus ? (
             <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-[#547792]">
               {isTerminalStatus
                 ? `Player additions are disabled because this tournament is ${tournament.status}.`
@@ -365,31 +407,49 @@ export function PlayersTab({
               No eligible players are available for this club.
             </p>
           ) : (
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {teamAddCandidates.map((player) => {
-                const selected = selectedEligibleId === player.id;
-                return (
-                  <FootballPlayerCard
-                    key={player.id}
-                    variant="compact"
-                    player={player}
-                    selected={selected}
-                    subtitle={player.campus ? `${player.campus} Campus` : '42 Player'}
-                    onClick={() => setSelectedEligibleId(player.id)}
-                    badge={
-                      selected ? (
-                        <span className="rounded-full bg-[#EAE0CF] px-2 py-0.5 text-[10px] font-extrabold text-[#213448]">
-                          Selected
-                        </span>
-                      ) : null
-                    }
+            <>
+              {teamAddCandidates.length > 0 && (
+                <div className="mt-4 max-w-md">
+                  <Input
+                    id="add-player-search"
+                    label="Search eligible players"
+                    value={addPlayerSearch}
+                    onChange={(e) => setAddPlayerSearch(e.target.value)}
+                    placeholder="Search by name or @intra login..."
                   />
-                );
-              })}
-            </div>
+                </div>
+              )}
+              {filteredTeamAddCandidates.length === 0 ? (
+                <p className="mt-4 text-xs text-[#547792]">
+                  No eligible players match &ldquo;{addPlayerSearch.trim()}&rdquo;.
+                </p>
+              ) : (
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {filteredTeamAddCandidates.map((player) => {
+                    const selected = selectedEligibleId === player.id;
+                    return (
+                      <FootballPlayerCard
+                        key={player.id}
+                        variant="compact"
+                        player={player}
+                        selected={selected}
+                        subtitle={player.campus ? `${player.campus} Campus` : '42 Player'}
+                        onClick={() => setSelectedEligibleId(player.id)}
+                        badge={
+                          selected ? (
+                            <span className="rounded-full bg-[#EAE0CF] px-2 py-0.5 text-[10px] font-extrabold text-[#213448]">
+                              Selected
+                            </span>
+                          ) : null
+                        }
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </>
           )}
-          {selectedEligibleId &&
-            (isOrganizer ? isRosterAdditionWindowOpen : canCaptainAddPlayer) && (
+          {selectedEligibleId && canAddToActiveTeam && (
               <div className="mt-4 flex flex-col gap-3 rounded-xl border border-[#94B4C1] bg-[#EAE0CF]/30 p-4 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-sm font-bold text-[#213448]">
                   Confirm adding{' '}
@@ -412,16 +472,16 @@ export function PlayersTab({
                     size="sm"
                     className="!w-auto"
                     loading={addingMember}
-                    disabled={!(isOrganizer ? isRosterAdditionWindowOpen : canCaptainAddPlayer)}
+                    disabled={!canAddToActiveTeam}
                     onClick={async () => {
-                      if (!(isOrganizer ? isRosterAdditionWindowOpen : canCaptainAddPlayer)) return;
+                      if (!canAddToActiveTeam) return;
                       setAddingMember(true);
                       await onAddMember(activeTeam.id, selectedEligibleId);
                       setSelectedEligibleId('');
                       setAddingMember(false);
                     }}
                   >
-                    Confirm & Add
+                    Confirm &amp; Add
                   </Button>
                 </div>
               </div>

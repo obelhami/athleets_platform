@@ -943,9 +943,12 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         await refreshSingleTeam(teamId);
       }
       await Promise.all([reloadTeamsFromApi(), reloadPlayersFromApi(), loadEligiblePlayers()]);
-      setRosterActionSuccess(data?.message || 'Player added to team roster.');
+      const addedMsg = data?.message || 'Player added to team roster.';
+      setRosterActionSuccess(addedMsg);
+      toast.success(addedMsg);
     } catch (err) {
       setRosterActionError(err.message);
+      toast.error(err.message || 'Failed to add player.');
     }
   }
 
@@ -1505,6 +1508,16 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
           onViewTeamRoster={(teamId) => {
             setSelectedTeamId(teamId);
             setActiveTab('players');
+          }}
+          onAddPlayerToTeam={(teamId) => {
+            setSelectedTeamId(teamId);
+            setActiveTab('players');
+            window.setTimeout(() => {
+              document.getElementById('add-player-panel')?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'start',
+              });
+            }, 80);
           }}
           onOpenAssignCaptainModal={(team) => setCaptainModalTeam(team)}
           onRequestRemoveTeamFromGroup={openRemoveFromGroupModal}

@@ -5,9 +5,10 @@ import {
   canAssignCaptain,
   canCreateGroups,
   canCreateTeams,
+  canManageTeamRoster,
   isTeamCaptainForUser,
 } from '../../utils/permissions';
-import { PlayerAvatar, TeamCrest } from './TournamentVisuals';
+import { TeamCrest } from './TournamentVisuals';
 import { FootballPlayerCard } from './FootballPlayerCard';
 import { PlayerSelect } from './selectors/PlayerSelect';
 
@@ -39,6 +40,7 @@ export function TeamsTab({
   teamFormSuccess,
   onCreateTeam,
   onViewTeamRoster,
+  onAddPlayerToTeam,
   onOpenAssignCaptainModal,
   onRequestRemoveTeamFromGroup,
   onManageOwnCaptainTeam,
@@ -272,6 +274,7 @@ export function TeamsTab({
             const isReady = rosterCount >= minPlayers;
             const fillPercent = Math.min(100, Math.round((rosterCount / maxPlayers) * 100));
             const isOwnCaptainTeam = isTeamCaptainForUser(team, user);
+            const canAddPlayersToClub = canManageTeamRoster(user, team, tournament);
 
             return (
               <article
@@ -379,53 +382,6 @@ export function TeamsTab({
                         </p>
                       )}
                     </div>
-
-                    {/* Squad Members Preview */}
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#547792]">
-                        Squad Members ({members.length})
-                      </p>
-                      {members.length === 0 ? (
-                        <p className="mt-1.5 text-xs text-[#547792]">No players on roster yet.</p>
-                      ) : (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {members.slice(0, 5).map((member) => {
-                            const p = member.user;
-                            return (
-                              <button
-                                key={member.id || member.userId}
-                                type="button"
-                                onClick={() =>
-                                  onOpenPlayer({
-                                    user: p,
-                                    role: member.role,
-                                    teamName: team.name,
-                                    groupName: groupLabel,
-                                    joinedAt: member.joinedAt,
-                                  })
-                                }
-                                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-slate-200 bg-white py-0.5 pl-0.5 pr-2.5 text-[11px] font-semibold text-[#213448] transition hover:border-[#547792] hover:bg-[#EAE0CF]/30"
-                              >
-                                <PlayerAvatar player={p} size="xs" />
-                                <span className="truncate">
-                                  {p?.intraLogin ? `@${p.intraLogin}` : p?.firstName || 'Player'}
-                                </span>
-                                {member.role === 'CAPTAIN' && (
-                                  <span className="rounded bg-[#213448] px-1 text-[9px] font-bold text-[#EAE0CF]">
-                                    C
-                                  </span>
-                                )}
-                              </button>
-                            );
-                          })}
-                          {members.length > 5 && (
-                            <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-[#547792]">
-                              +{members.length - 5} more
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
                   </div>
 
                   {/* Role-Based Footer Actions */}
@@ -438,6 +394,16 @@ export function TeamsTab({
                     >
                       View Squad
                     </Button>
+
+                    {canAddPlayersToClub && onAddPlayerToTeam && !isOwnCaptainTeam && (
+                      <Button
+                        size="sm"
+                        className="min-[380px]:!w-auto min-[380px]:flex-1"
+                        onClick={() => onAddPlayerToTeam(team.id)}
+                      >
+                        Add Player
+                      </Button>
+                    )}
 
                     {showAssignCaptain && (
                       <Button

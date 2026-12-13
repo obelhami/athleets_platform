@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma.js';
 import { getActiveMarketSession } from '../services/marketSessionService.js';
+import { authorizeTeamRosterAction } from '../utils/teamAuthorization.js';
 
 const USER_PUBLIC_SELECT = {
 	id: true,
@@ -11,109 +12,13 @@ const USER_PUBLIC_SELECT = {
 	campus: true,
 };
 
-/**
-	* Helper: Verifies the tournament exists, is open for roster edits,
-	* and that `captainUserId` is the CAPTAIN of `teamId` in `tournamentId`.
-*/
-async function verifyCaptainAndTournament(tournamentId, teamId, captainUserId) {
-	const tournament = await prisma.tournament.findUnique({
-		where: { id: tournamentId },
-	});
-
-	if (!tournament) {
-		return { error: { status: 404, message: 'Tournament not found.' } };
-	}
-
-	if (![ 'REGISTRATION'].includes(tournament.status)) {
-		return {
-			error: {
-				status: 400,
-				message: 'Roster changes are locked once the tournament has started.',
-			},
-		};
-	}
-
-	const team = await prisma.team.findFirst({
-		where: { id: teamId, tournamentId },
-	});
-
-	if (!team) {
-		return { error: { status: 404, message: 'Team not found in this tournament.' } };
-	}
-
-	const captainMembership = await prisma.teamMember.findFirst({
-		where: {
-			tournamentId,
-			teamId,
-			userId: captainUserId,
-			role: 'CAPTAIN',
-		},
-	});
-
-	if (!captainMembership) {
-		return {
-			error: {
-				status: 403,
-				message: 'Only the designated captain of this team can manage its roster.',
-			},
-		};
-	}
-
-	return { tournament, team };
-}
-
 async function verifyRosterManager(tournamentId, teamId, user, reqActionRequiresCaptain = false) {
-	const tournament = await prisma.tournament.findUnique({
-		where: { id: tournamentId },
+	return authorizeTeamRosterAction({
+		tournamentId,
+		teamId,
+		user,
+		requireCaptainForPlayer: reqActionRequiresCaptain,
 	});
-
-	if (!tournament) {
-		return { error: { status: 404, message: 'Tournament not found.' } };
-	}
-
-	const team = await prisma.team.findFirst({
-		where: { id: teamId, tournamentId },
-	});
-
-	if (!team) {
-		return { error: { status: 404, message: 'Team not found in this tournament.' } };
-	}
-
-	if (user.role === 'SUPER_USER') {
-		return { tournament, team };
-	}
-
-	if (user.role === 'BDS') {
-		if (tournament.bdsId !== user.id) {
-			return { error: { status: 403, message: 'You are not authorized to manage teams in this tournament.' } };
-		}
-		return { tournament, team };
-	}
-
-	if (user.role === 'PLAYER') {
-		const captainMembership = await prisma.teamMember.findFirst({
-			where: {
-				tournamentId,
-				teamId,
-				userId: user.id,
-				role: 'CAPTAIN',
-			},
-		});
-		if (reqActionRequiresCaptain && !captainMembership) {
-			return { error: { status: 403, message: 'Only the designated captain of this team can manage its roster.' } };
-		}
-		if (!reqActionRequiresCaptain) {
-			const membership = captainMembership || await prisma.teamMember.findFirst({
-				where: { tournamentId, teamId, userId: user.id },
-			});
-			if (!membership) {
-				return { error: { status: 403, message: 'You are not a member of this team.' } };
-			}
-		}
-		return { tournament, team };
-	}
-
-	return { error: { status: 403, message: 'You do not have permission to manage this roster.' } };
 }
 
 /**

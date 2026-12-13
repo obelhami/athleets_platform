@@ -15,6 +15,7 @@ import {
   FinalTournamentPodium,
   KnockoutClassificationsPanel,
 } from './KnockoutClassificationsPanel';
+import { MobileKnockoutCarousel } from './MobileKnockoutCarousel';
 import { TeamCrest } from './TournamentVisuals';
 
 function FinalTrophyIcon({ className = 'h-3.5 w-3.5' }) {
@@ -603,31 +604,42 @@ export function KnockoutBracketTab({
     [activeRounds, thirdPlace]
   );
 
-  // Mobile round switcher state
-  const [selectedMobileRound, setSelectedMobileRound] = useState('ALL');
+  // Mobile carousel stage state (1 round at a time) vs Tablet switcher state ('ALL' + individual stages)
+  const [selectedMobileStage, setSelectedMobileStage] = useState('');
+  const [selectedTabletRound, setSelectedTabletRound] = useState('ALL');
 
   useEffect(() => {
-    setSelectedMobileRound('ALL');
+    setSelectedMobileStage('');
+    setSelectedTabletRound('ALL');
   }, [tournament?.id]);
 
   useEffect(() => {
     if (mobileRounds.length === 0) {
-      setSelectedMobileRound('ALL');
+      setSelectedMobileStage('');
+      setSelectedTabletRound('ALL');
       return;
     }
-    const stillValid =
-      selectedMobileRound === 'ALL' ||
-      mobileRounds.some((r) => r.stage === selectedMobileRound);
-    if (!stillValid) {
-      const liveRound = mobileRounds.find((r) => r.hasLive);
-      setSelectedMobileRound(liveRound ? liveRound.stage : 'ALL');
-    }
-  }, [mobileRounds, selectedMobileRound]);
 
-  const visibleMobileRounds =
-    selectedMobileRound === 'ALL'
+    // Preserve user's currently selected mobile round across background match updates;
+    // initialize to the first available round on first load.
+    const mobileStillValid = mobileRounds.some((r) => r.stage === selectedMobileStage);
+    if (!mobileStillValid) {
+      setSelectedMobileStage(mobileRounds[0].stage);
+    }
+
+    const tabletStillValid =
+      selectedTabletRound === 'ALL' ||
+      mobileRounds.some((r) => r.stage === selectedTabletRound);
+    if (!tabletStillValid) {
+      const liveRound = mobileRounds.find((r) => r.hasLive);
+      setSelectedTabletRound(liveRound ? liveRound.stage : 'ALL');
+    }
+  }, [mobileRounds, selectedMobileStage, selectedTabletRound]);
+
+  const visibleTabletRounds =
+    selectedTabletRound === 'ALL'
       ? mobileRounds
-      : mobileRounds.filter((r) => r.stage === selectedMobileRound);
+      : mobileRounds.filter((r) => r.stage === selectedTabletRound);
 
   const isCalculatedMode = mode === 'CALCULATED_FROM_GROUPS';
   const isPersistedMode = mode === 'PERSISTED' || mode === 'HYBRID';
@@ -1012,8 +1024,36 @@ export function KnockoutBracketTab({
 
           {mobileRounds.length > 0 && (
             <>
-              {/* Mobile & Tablet Round Switcher (<lg) */}
-              <div className="space-y-4 lg:hidden" data-testid="knockout-mobile-view">
+              {/* Mobile Swipeable Round-by-Round Carousel (<md) */}
+              <MobileKnockoutCarousel
+                rounds={mobileRounds}
+                selectedStage={selectedMobileStage}
+                onSelectStage={setSelectedMobileStage}
+                FinalTrophyIcon={FinalTrophyIcon}
+                ThirdPlaceMedalIcon={ThirdPlaceMedalIcon}
+                renderMatchCard={(match, round, idx) =>
+                  match.isProjected ? (
+                    <ProjectedBracketMatchCard
+                      key={match.id}
+                      slot={match}
+                      roundMeta={round}
+                      myTeamId={myTeamId}
+                    />
+                  ) : (
+                    <PersistedBracketMatchCard
+                      key={match.id}
+                      match={match}
+                      roundMeta={round}
+                      indexInRound={idx}
+                      bracketLegs={tournament?.bracketLegs}
+                      myTeamId={myTeamId}
+                    />
+                  )
+                }
+              />
+
+              {/* Tablet Round Switcher (md .. <lg) — preserved unchanged */}
+              <div className="hidden space-y-4 md:block lg:hidden" data-testid="knockout-tablet-view">
                 <div
                   role="tablist"
                   aria-label="Knockout rounds"
@@ -1023,10 +1063,10 @@ export function KnockoutBracketTab({
                     <button
                       type="button"
                       role="tab"
-                      aria-selected={selectedMobileRound === 'ALL'}
-                      onClick={() => setSelectedMobileRound('ALL')}
+                      aria-selected={selectedTabletRound === 'ALL'}
+                      onClick={() => setSelectedTabletRound('ALL')}
                       className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                        selectedMobileRound === 'ALL'
+                        selectedTabletRound === 'ALL'
                           ? 'bg-[#213448] text-[#EAE0CF] shadow-2xs'
                           : 'text-[#547792] hover:bg-slate-100 hover:text-[#213448]'
                       }`}
@@ -1034,7 +1074,7 @@ export function KnockoutBracketTab({
                       <span>All Rounds</span>
                       <span
                         className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
-                          selectedMobileRound === 'ALL'
+                          selectedTabletRound === 'ALL'
                             ? 'bg-white/15 text-[#EAE0CF]'
                             : 'bg-slate-100 text-[#213448]'
                         }`}
@@ -1045,15 +1085,15 @@ export function KnockoutBracketTab({
                   )}
 
                   {mobileRounds.map((round) => {
-                    const active = selectedMobileRound === round.stage;
+                    const active = selectedTabletRound === round.stage;
                     return (
                       <button
                         key={round.stage}
                         type="button"
                         role="tab"
                         aria-selected={active}
-                        data-testid={`mobile-round-tab-${round.stage}`}
-                        onClick={() => setSelectedMobileRound(round.stage)}
+                        data-testid={`tablet-round-tab-${round.stage}`}
+                        onClick={() => setSelectedTabletRound(round.stage)}
                         className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                           active
                             ? 'bg-[#213448] text-[#EAE0CF] shadow-2xs'
@@ -1079,10 +1119,10 @@ export function KnockoutBracketTab({
                 </div>
 
                 <div className="space-y-5">
-                  {visibleMobileRounds.map((round) => (
+                  {visibleTabletRounds.map((round) => (
                     <div
                       key={round.stage}
-                      data-testid={`mobile-round-section-${round.stage}`}
+                      data-testid={`tablet-round-section-${round.stage}`}
                       className="space-y-3"
                     >
                       <div

@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma.js';
 import { getActiveMarketSession } from '../services/marketSessionService.js';
+import { authorizeTeamRosterAction } from '../utils/teamAuthorization.js';
 
 const VALID_MARKETS = ['WINTER_MARKET', 'SUMMER_MARKET'];
 
@@ -144,36 +145,24 @@ export async function sendTeamInvite(req, res) {
 			return res.status(400).json({ message: 'intraLogin must be a valid string.' });
 		}
 
-		const tournament = await prisma.tournament.findUnique({ where: { id: tournamentId } });
-		if (!tournament) {
-			return res.status(404).json({ message: 'Tournament not found.' });
-		}
-		const team = await prisma.team.findFirst({
-			where: { id: teamId, tournamentId },
-			select: { id: true, name: true },
+		// 1. Verify role (SUPER_USER, campus BDS, or team CAPTAIN) & tournament/team scope
+		const authCheck = await authorizeTeamRosterAction({
+			tournamentId,
+			teamId,
+			user: req.user,
+			requireCaptainForPlayer: true,
+			captainOnlyMessage: 'Only the team captain can send invitations.',
+			organizerScopeMessage: 'You are not authorized to invite players in this tournament.',
 		});
-		if (!team) {
-			return res.status(404).json({ message: 'Team not found in this tournament.' });
+		if (authCheck.error) {
+			return res.status(authCheck.error.status).json({ message: authCheck.error.message });
 		}
+		const { tournament } = authCheck;
 
-		// 1. Check if registration or tournament market is open (server time)
+		// 2. Check if registration or tournament market is open (server time)
 		const windowState = await isRosterWindowOpen(tournament);
 		if (!windowState.open) {
 			return res.status(400).json({ message: windowState.reason });
-		}
-
-		// 2. Verify sender is the CAPTAIN of this team
-		if (req.user.role === 'PLAYER') {
-			const captainMember = await prisma.teamMember.findFirst({
-				where: { tournamentId, teamId, userId: req.user.id, role: 'CAPTAIN' },
-			});
-			if (!captainMember) {
-				return res.status(403).json({ message: 'Only the team captain can send invitations.' });
-			}
-		} else if (req.user.role === 'BDS') {
-			if (tournament.bdsId !== req.user.id) {
-				return res.status(403).json({ message: 'You are not authorized to invite players in this tournament.' });
-			}
 		}
 
 		// 3. Check current team capacity
@@ -289,26 +278,17 @@ export async function getMyInvites(req, res) {
 export async function getTeamInvites(req, res) {
 		try {
 			const { tournamentId, teamId } = req.params;
-			const tournament = await prisma.tournament.findUnique({ where: { id: tournamentId } });
-			if (!tournament) return res.status(404).json({ message: 'Tournament not found.' });
-
-			if (req.user.role === 'BDS' && tournament.bdsId !== req.user.id) {
-				return res.status(403).json({ message: 'You are not authorized to view invitations in this tournament.' });
-			}
-			if (req.user.role === 'PLAYER') {
-				const captain = await prisma.teamMember.findFirst({
-					where: { tournamentId, teamId, userId: req.user.id, role: 'CAPTAIN' },
-				});
-				if (!captain) {
-					return res.status(403).json({ message: 'Only the team captain can view this team invitation list.' });
-				}
-			}
-
-			const team = await prisma.team.findFirst({
-				where: { id: teamId, tournamentId },
-				select: { id: true },
+			const authCheck = await authorizeTeamRosterAction({
+				tournamentId,
+				teamId,
+				user: req.user,
+				requireCaptainForPlayer: true,
+				captainOnlyMessage: 'Only the team captain can view this team invitation list.',
+				organizerScopeMessage: 'You are not authorized to view invitations in this tournament.',
 			});
-			if (!team) return res.status(404).json({ message: 'Team not found in this tournament.' });
+			if (authCheck.error) {
+				return res.status(authCheck.error.status).json({ message: authCheck.error.message });
+			}
 
 			const invites = await prisma.teamInvite.findMany({
 				where: { tournamentId, teamId },
@@ -337,16 +317,16 @@ export async function cancelTeamInvite(req, res) {
 				return res.status(400).json({ message: `Invitation is already ${invite.status}.` });
 			}
 
-			if (req.user.role === 'BDS' && invite.tournament.bdsId !== req.user.id) {
-				return res.status(403).json({ message: 'You are not authorized to cancel this invitation.' });
-			}
-			if (req.user.role === 'PLAYER') {
-				const captain = await prisma.teamMember.findFirst({
-					where: { tournamentId: invite.tournamentId, teamId: invite.teamId, userId: req.user.id, role: 'CAPTAIN' },
-				});
-				if (!captain) {
-					return res.status(403).json({ message: 'Only the team captain can cancel this invitation.' });
-				}
+			const authCheck = await authorizeTeamRosterAction({
+				tournamentId: invite.tournamentId,
+				teamId: invite.teamId,
+				user: req.user,
+				requireCaptainForPlayer: true,
+				captainOnlyMessage: 'Only the team captain can cancel this invitation.',
+				organizerScopeMessage: 'You are not authorized to cancel this invitation.',
+			});
+			if (authCheck.error) {
+				return res.status(authCheck.error.status).json({ message: authCheck.error.message });
 			}
 
 			const cancelled = await prisma.teamInvite.update({

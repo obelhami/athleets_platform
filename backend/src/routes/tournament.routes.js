@@ -74,6 +74,7 @@ router.post(
 router.get(
 	'/:tournamentId/teams/:teamId/eligible-players',
 	authenticate,
+	authorize('PLAYER', 'BDS', 'SUPER_USER'),
 	getEligiblePlayers
 );
 router.post(
