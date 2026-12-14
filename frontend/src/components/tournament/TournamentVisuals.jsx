@@ -91,23 +91,27 @@ function resolveSafeLogoUrl(rawUrl) {
 }
 
 /**
- * Team emblem using real team.logoUrl when available, falling back to a crisp club shield.
+ * Team emblem using real team.logoUrl (or logoUrl + name) when available,
+ * falling back cleanly to a crisp club shield monogram if unset or failed to load.
  */
-export function TeamCrest({ team, size = 'md' }) {
+export function TeamCrest({ team, name, logoUrl, size = 'md', className = '' }) {
   const [imgFailed, setImgFailed] = useState(false);
-  const safeLogoUrl = resolveSafeLogoUrl(team?.logoUrl);
+  const resolvedName = team?.name || name || 'Club';
+  const rawLogo = team?.logoUrl ?? logoUrl;
+  const safeLogoUrl = resolveSafeLogoUrl(rawLogo);
 
   useEffect(() => {
     setImgFailed(false);
   }, [safeLogoUrl]);
 
   const sizeClasses = {
+    xs: 'h-6 w-6 text-[10px] rounded-md',
     sm: 'h-9 w-9 text-xs rounded-lg',
     md: 'h-12 w-12 text-sm rounded-xl',
     lg: 'h-14 w-14 text-base rounded-xl',
   }[size] || 'h-12 w-12 text-sm rounded-xl';
 
-  const initials = (team?.name || 'TM')
+  const initials = resolvedName
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
@@ -115,20 +119,24 @@ export function TeamCrest({ team, size = 'md' }) {
     .join('')
     .toUpperCase();
 
+  const isLocalCrest = safeLogoUrl.startsWith('/team-logos/');
+
   if (safeLogoUrl && !imgFailed) {
     return (
       <img
         src={safeLogoUrl}
-        alt={`${team.name} crest`}
+        alt={`${resolvedName} crest`}
         onError={() => setImgFailed(true)}
-        className={`${sizeClasses} shrink-0 border border-slate-200 bg-white object-cover shadow-xs`}
+        className={`${sizeClasses} shrink-0 border border-slate-200 bg-white ${
+          isLocalCrest ? 'object-contain p-0.5' : 'object-cover'
+        } shadow-xs ${className}`}
       />
     );
   }
 
   return (
     <div
-      className={`${sizeClasses} flex shrink-0 items-center justify-center border border-[#94B4C1]/50 bg-gradient-to-br from-[#213448] to-[#547792] font-extrabold tracking-tight text-[#EAE0CF] shadow-xs`}
+      className={`${sizeClasses} flex shrink-0 items-center justify-center border border-[#94B4C1]/50 bg-gradient-to-br from-[#213448] to-[#547792] font-extrabold tracking-tight text-[#EAE0CF] shadow-xs ${className}`}
       aria-hidden="true"
     >
       {initials || 'FC'}
@@ -384,7 +392,12 @@ export function PlayerProfileModal({
             <dl className="divide-y divide-slate-100 text-sm">
               <div className="flex items-center justify-between gap-4 py-2">
                 <dt className="text-xs font-semibold uppercase tracking-wider text-[#547792]">Team</dt>
-                <dd className="truncate font-bold text-[#213448]">{team?.name || teamName || '—'}</dd>
+                <dd className="flex min-w-0 items-center gap-2 font-bold text-[#213448]">
+                  {(team || teamName) && (
+                    <TeamCrest team={team || { name: teamName }} size="xs" />
+                  )}
+                  <span className="truncate">{team?.name || teamName || '—'}</span>
+                </dd>
               </div>
               {groupName && (
                 <div className="flex items-center justify-between gap-4 py-2">

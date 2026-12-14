@@ -1,10 +1,5 @@
 import { prisma } from '../lib/prisma.js';
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function isValidUuid(val) {
-    return typeof val === 'string' && UUID_REGEX.test(val.trim());
-}
+import { canManageTournamentScope, isValidUuid } from '../utils/teamAuthorization.js';
 
 export async function createGroup(req, res) {
     try {
@@ -39,12 +34,9 @@ export async function createGroup(req, res) {
             });
         }
 
-        if (
-            req.user.role === 'BDS' &&
-            (tournament.bdsId !== req.user.id || tournament.campus !== req.user.campus)
-        ) {
+        if (!canManageTournamentScope(req.user, tournament)) {
             return res.status(403).json({
-                message: 'You are not allowed to manage groups for this tournament.',
+                message: 'You can only manage groups for tournaments in your own campus.',
             });
         }
 
@@ -152,14 +144,11 @@ async function validateGroupAndTeamAccess(groupId, teamId, user) {
         };
     }
 
-    if (
-        user.role === 'BDS' &&
-        (group.tournament.bdsId !== user.id || group.tournament.campus !== user.campus)
-    ) {
+    if (!canManageTournamentScope(user, group.tournament)) {
         return {
             error: {
                 status: 403,
-                message: 'You are not allowed to manage teams in this tournament group.',
+                message: 'You can only manage groups in your own campus tournaments.',
             },
         };
     }

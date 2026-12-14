@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Navbar, scrollToHomeSection } from '../components/Navbar';
+import { HeroTypedHeadline } from '../components/home/HeroTypedHeadline';
+import { ScrollReveal } from '../components/home/ScrollReveal';
 import { getCurrentUser } from '../services/auth';
 
 const PILLARS = [
@@ -76,32 +78,35 @@ export function Home() {
         {/* Subtle directional scrim strictly for text & navbar contrast */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#111c27]/85 via-[#111c27]/20 to-[#111c27]/35"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#111c27]/90 via-[#111c27]/35 to-[#111c27]/35"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#111c27]/60 via-[#111c27]/15 to-transparent"
         />
 
-        <div className="athleets-hero-in relative z-10 mx-auto w-full max-w-6xl px-4 pb-8 pt-28 sm:px-6 sm:pb-10 lg:pb-11 2xl:max-w-7xl">
-          <div className="max-w-xl">
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#EAE0CF]">
-              Athleets · 1337 Football
+        <div className="relative z-10 mx-auto w-full max-w-6xl px-4 pb-10 pt-28 sm:px-6 sm:pb-12 lg:pb-14 2xl:max-w-7xl">
+          <div className="max-w-4xl">
+            <p className="athleets-hero-stagger inline-flex items-center gap-2.5 font-display text-[11px] font-semibold uppercase tracking-[0.24em] text-[#EAE0CF] sm:text-xs">
+              <span aria-hidden="true" className="h-px w-6 bg-[#94B4C1]" />
+              <span>Athleets · 1337 Football</span>
             </p>
 
-            <h1 className="mt-3 text-3xl font-bold leading-[1.08] tracking-tight text-white sm:text-5xl lg:text-[3.5rem]">
-              Football, organized for real competition.
-            </h1>
+            <HeroTypedHeadline className="athleets-hero-stagger mt-3.5 [animation-delay:70ms]" />
 
-            <p className="mt-3 max-w-md text-sm leading-relaxed text-white/85 sm:text-base">
-              Leagues, group stages, squads, and live matchdays across 1337 campuses.
+            <p className="athleets-hero-stagger mt-4 max-w-lg text-[clamp(0.95rem,1.2vw,1.125rem)] font-normal leading-[1.6] tracking-[-0.005em] text-white/85 [animation-delay:150ms]">
+              Leagues, group stages, 42 Intra squads, and live matchdays across 1337 campuses.
             </p>
 
-            <div className="mt-6">
+            <div className="athleets-hero-stagger mt-7 flex flex-wrap items-center gap-3 [animation-delay:230ms]">
               <Link
                 to="/tournaments"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#EAE0CF] px-5 py-2.5 text-sm font-semibold text-[#213448] transition-colors hover:bg-white"
+                className="group inline-flex min-h-[46px] items-center gap-2.5 rounded-xl bg-[#EAE0CF] px-5.5 py-2.5 font-display text-sm font-semibold tracking-[-0.01em] text-[#213448] transition-colors hover:bg-white"
               >
                 <span>Explore Tournaments</span>
                 <svg
                   viewBox="0 0 20 20"
-                  className="h-4 w-4"
+                  className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5"
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="2"
@@ -122,36 +127,49 @@ export function Home() {
       {/* Core Capabilities */}
       <section
         id="vision"
-        className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24 2xl:max-w-7xl"
+        className="mx-auto max-w-6xl scroll-mt-14 px-4 py-16 sm:px-6 sm:py-24 2xl:max-w-7xl"
       >
-        <div className="max-w-xl space-y-2.5">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#547792]">
+        <div className="max-w-2xl space-y-3">
+          <ScrollReveal as="p" className="font-display text-xs font-semibold uppercase tracking-[0.2em] text-[#547792]">
             Platform Overview
-          </p>
-          <h2 className="text-2xl font-bold tracking-tight text-[#213448] sm:text-3xl">
-            Everything needed to run a tournament.
-          </h2>
-          <p className="text-sm leading-relaxed text-[#547792] sm:text-base">
+          </ScrollReveal>
+          <ScrollReveal
+            as="h2"
+            delay={70}
+            className="font-display text-[clamp(1.65rem,3.1vw,2.5rem)] font-bold leading-[1.12] tracking-[-0.025em] text-[#213448]"
+          >
+            Everything needed to{' '}
+            <span className="border-b-2 border-[#94B4C1] pb-0.5 text-[#547792]">
+              run a tournament.
+            </span>
+          </ScrollReveal>
+          <ScrollReveal
+            as="p"
+            delay={140}
+            className="max-w-xl text-[clamp(0.95rem,1.15vw,1.0625rem)] leading-[1.6] text-[#547792]"
+          >
             Designed for clarity from initial registration to the final whistle.
-          </p>
+          </ScrollReveal>
         </div>
 
         <div className="mt-10 grid gap-6 md:grid-cols-3">
-          {PILLARS.map((item) => (
-            <article
+          {PILLARS.map((item, idx) => (
+            <ScrollReveal
               key={item.title}
-              className="rounded-2xl border border-slate-200/80 bg-white p-6 sm:p-7"
+              as="article"
+              delay={90 + idx * 80}
+              className="rounded-2xl border border-slate-200/80 bg-white p-6 transition-colors hover:border-[#94B4C1] sm:p-7"
             >
-              <span className="text-xs font-semibold tracking-wider text-[#94B4C1]">
+              <span className="font-display text-xs font-semibold tracking-[0.2em] text-[#94B4C1]">
                 {item.index}
               </span>
-              <h3 className="mt-3 text-base font-bold tracking-tight text-[#213448]">
+              <h3 className="mt-3 font-display text-[clamp(1.0625rem,1.35vw,1.25rem)] font-semibold leading-snug tracking-[-0.015em] text-[#213448]">
                 {item.title}
               </h3>
-              <p className="mt-2 text-sm leading-relaxed text-[#547792]">
+              <p className="mt-2.5 text-sm leading-[1.65] text-[#547792]">
                 {item.description}
               </p>
-            </article>
+            </ScrollReveal>
           ))}
         </div>
       </section>
@@ -162,16 +180,24 @@ export function Home() {
         className="border-t border-slate-200/80 bg-[#213448] py-16 text-white sm:py-20"
       >
         <div className="mx-auto flex max-w-6xl flex-col justify-between gap-8 px-4 sm:px-6 lg:flex-row lg:items-center 2xl:max-w-7xl">
-          <div className="max-w-xl space-y-2">
-            <h2 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-              Ready for your next campus competition?
-            </h2>
-            <p className="text-sm leading-relaxed text-[#94B4C1] sm:text-base">
+          <div className="max-w-xl space-y-2.5">
+            <ScrollReveal
+              as="h2"
+              className="font-display text-[clamp(1.65rem,2.9vw,2.35rem)] font-bold leading-[1.12] tracking-[-0.025em] text-white"
+            >
+              Ready for your next{' '}
+              <span className="text-[#EAE0CF]">campus competition?</span>
+            </ScrollReveal>
+            <ScrollReveal
+              as="p"
+              delay={90}
+              className="text-[clamp(0.95rem,1.15vw,1.0625rem)] leading-[1.6] text-[#94B4C1]"
+            >
               42 students sign in with Intra. Campus BDS teams can request coordinator access.
-            </p>
+            </ScrollReveal>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-3">
+          <ScrollReveal delay={160} className="flex shrink-0 flex-wrap items-center gap-3">
             {authChecking ? (
               <div
                 aria-hidden="true"
@@ -181,13 +207,13 @@ export function Home() {
               <>
                 <Link
                   to="/dashboard"
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#EAE0CF] px-5 py-2.5 text-sm font-semibold text-[#213448] transition-colors hover:bg-white"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#EAE0CF] px-5 py-2.5 font-display text-sm font-semibold tracking-[-0.01em] text-[#213448] transition-colors hover:bg-white"
                 >
                   Go to Dashboard
                 </Link>
                 <Link
                   to="/tournaments"
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-white/25 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:border-[#94B4C1] hover:bg-white/10"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-white/25 px-5 py-2.5 font-display text-sm font-semibold tracking-[-0.01em] text-white transition-colors hover:border-[#94B4C1] hover:bg-white/10"
                 >
                   Browse Tournaments
                 </Link>
@@ -196,19 +222,19 @@ export function Home() {
               <>
                 <Link
                   to="/login"
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#EAE0CF] px-5 py-2.5 text-sm font-semibold text-[#213448] transition-colors hover:bg-white"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#EAE0CF] px-5 py-2.5 font-display text-sm font-semibold tracking-[-0.01em] text-[#213448] transition-colors hover:bg-white"
                 >
                   Sign in
                 </Link>
                 <Link
                   to="/signup"
-                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-white/25 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:border-[#94B4C1] hover:bg-white/10"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-white/25 px-5 py-2.5 font-display text-sm font-semibold tracking-[-0.01em] text-white transition-colors hover:border-[#94B4C1] hover:bg-white/10"
                 >
                   Request BDS Access
                 </Link>
               </>
             )}
-          </div>
+          </ScrollReveal>
         </div>
       </section>
 
@@ -216,7 +242,9 @@ export function Home() {
       <footer className="border-t border-slate-200/80 bg-white">
         <div className="mx-auto flex max-w-6xl flex-col justify-between gap-4 px-4 py-8 sm:flex-row sm:items-center sm:px-6 2xl:max-w-7xl">
           <div className="flex items-center gap-2 text-sm">
-            <span className="font-bold text-[#213448]">Athleets</span>
+            <span className="font-display font-bold tracking-[-0.02em] text-[#213448]">
+              Athleets
+            </span>
             <span className="text-[#547792]">· 1337 Bureau des Sports</span>
           </div>
 

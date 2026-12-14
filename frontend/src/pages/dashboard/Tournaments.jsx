@@ -4,9 +4,19 @@ import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { CompetitionCrest } from '../../components/tournament/TournamentVisuals';
 import { useToast } from '../../context/ToastContext';
-import { createGroup, createTournament, getTournaments } from '../../services/auth';
+import {
+  createGroup,
+  createTournament,
+  deleteTournament,
+  getTournaments,
+  updateTournament,
+} from '../../services/auth';
 import { buildAutoGroupNames } from '../../utils/groupNames';
-import { canCreateTournaments, ROLES } from '../../utils/permissions';
+import {
+  canCreateTournaments,
+  canManageTournamentForUser,
+  ROLES,
+} from '../../utils/permissions';
 import {
   deriveSeasonLabel,
   formatCompetitionDate,
@@ -53,6 +63,99 @@ export function Tournaments() {
   const [createdTournament, setCreatedTournament] = useState(null);
   const [createdGroups, setCreatedGroups] = useState([]);
   const [groupCreationWarning, setGroupCreationWarning] = useState('');
+
+  // Edit & Delete Competition modals (SUPER_USER & same-campus BDS)
+  const [editTarget, setEditTarget] = useState(null);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    startDate: '',
+    minPlayersPerTeam: 5,
+    maxPlayersPerTeam: 10,
+  });
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
+
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingTournament, setDeletingTournament] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [acknowledgeTournamentCascade, setAcknowledgeTournamentCascade] = useState(false);
+
+  function openEditTournamentModal(item) {
+    setEditError('');
+    setEditTarget(item);
+    setEditForm({
+      name: item.name || '',
+      startDate: item.startDate ? String(item.startDate).slice(0, 10) : '',
+      minPlayersPerTeam: item.minPlayersPerTeam ?? 5,
+      maxPlayersPerTeam: item.maxPlayersPerTeam ?? 10,
+    });
+  }
+
+  async function handleSaveTournamentEdit(event) {
+    event.preventDefault();
+    if (!editTarget || savingEdit) return;
+    setEditError('');
+    setSavingEdit(true);
+    try {
+      const payload = {
+        name: editForm.name.trim(),
+        startDate: editForm.startDate,
+      };
+      if (editTarget.status === 'REGISTRATION') {
+        payload.minPlayersPerTeam = Number(editForm.minPlayersPerTeam);
+        payload.maxPlayersPerTeam = Number(editForm.maxPlayersPerTeam);
+      }
+      const res = await updateTournament(editTarget.id, payload);
+      if (res?.tournament) {
+        setTournaments((prev) =>
+          prev.map((t) =>
+            t.id === editTarget.id
+              ? { ...t, ...res.tournament, _count: t._count }
+              : t
+          )
+        );
+      }
+      setEditTarget(null);
+      toast.success(res?.message || 'Tournament updated successfully.');
+      await loadTournaments();
+    } catch (err) {
+      const msg = err.message || 'Failed to update tournament.';
+      setEditError(msg);
+      toast.error(msg);
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  function openDeleteTournamentModal(item) {
+    setDeleteError('');
+    setAcknowledgeTournamentCascade(false);
+    setDeleteTarget(item);
+  }
+
+  async function handleConfirmDeleteTournament() {
+    if (!deleteTarget || deletingTournament) return;
+    setDeleteError('');
+    setDeletingTournament(true);
+    try {
+      const teamsCount = deleteTarget._count?.teams ?? 0;
+      const res = await deleteTournament(deleteTarget.id, {
+        confirmCascade: teamsCount > 0 || acknowledgeTournamentCascade,
+      });
+      setTournaments((prev) => prev.filter((t) => t.id !== deleteTarget.id));
+      if (createdTournament?.id === deleteTarget.id) {
+        setCreatedTournament(null);
+      }
+      setDeleteTarget(null);
+      toast.success(res?.message || 'Tournament deleted successfully.');
+    } catch (err) {
+      const msg = err.message || 'Failed to delete tournament.';
+      setDeleteError(msg);
+      toast.error(msg);
+    } finally {
+      setDeletingTournament(false);
+    }
+  }
 
   async function loadTournaments() {
     setListError('');
@@ -652,20 +755,25 @@ export function Tournaments() {
               const statusInfo = getStatusBadgeStyle(item.status);
               const season = deriveSeasonLabel(item.startDate);
               const dbTeams = item._count?.teams ?? 0;
+              const canManageItem = canManageTournamentForUser(user, item);
+              const itemHref = buildTournamentUrl(item, '', tournaments);
 
               return (
-                <Link
+                <article
                   key={item.id}
-                  to={buildTournamentUrl(item, '', tournaments)}
+                  data-testid={`tournament-card-${item.id}`}
                   className="group flex min-w-0 w-full flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 transition-colors hover:border-[#94B4C1] sm:p-5"
                 >
                   <div className="flex min-w-0 flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
-                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                    <Link
+                      to={itemHref}
+                      className="flex min-w-0 flex-1 items-start gap-3"
+                    >
                       <div className="shrink-0 rounded-xl bg-[#213448] p-1">
                         <CompetitionCrest themeId={theme.id} className="h-9 w-9" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <h3 className="break-words [overflow-wrap:anywhere] text-base font-bold leading-snug tracking-tight text-[#213448]">
+                        <h3 className="break-words [overflow-wrap:anywhere] text-base font-bold leading-snug tracking-tight text-[#213448] group-hover:text-[#547792]">
                           {item.name}
                         </h3>
                         <p className="mt-1 break-words text-xs leading-relaxed text-[#547792]">
@@ -673,7 +781,7 @@ export function Tournaments() {
                           {season ? ` · ${season}` : ''}
                         </p>
                       </div>
-                    </div>
+                    </Link>
 
                     <span
                       className={`w-fit shrink-0 self-start rounded-full border px-2.5 py-0.5 text-[11px] font-semibold sm:self-auto ${statusInfo.lightClasses}`}
@@ -693,16 +801,233 @@ export function Tournaments() {
                         : `League (${item.leagueLegs} leg${item.leagueLegs > 1 ? 's' : ''})`}
                     </span>
 
-                    <span className="shrink-0 font-semibold text-[#213448] transition-transform group-hover:translate-x-0.5">
-                      Open &rarr;
-                    </span>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+                      {canManageItem && (
+                        <>
+                          <button
+                            type="button"
+                            data-testid={`edit-tournament-btn-${item.id}`}
+                            onClick={() => openEditTournamentModal(item)}
+                            className="cursor-pointer font-semibold text-[#547792] transition-colors hover:text-[#213448]"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`delete-tournament-btn-${item.id}`}
+                            onClick={() => openDeleteTournamentModal(item)}
+                            className="cursor-pointer font-semibold text-red-600 transition-colors hover:text-red-700"
+                          >
+                            Delete
+                          </button>
+                        </>
+                      )}
+                      <Link
+                        to={itemHref}
+                        className="font-semibold text-[#213448] transition-transform group-hover:translate-x-0.5"
+                      >
+                        Open &rarr;
+                      </Link>
+                    </div>
                   </div>
-                </Link>
+                </article>
               );
             })}
           </div>
         )}
       </div>
+
+      {/* Edit Tournament Modal */}
+      {editTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-tournament-title"
+          data-testid="edit-tournament-modal"
+          onClick={() => !savingEdit && setEditTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#213448]/65 p-3 backdrop-blur-[2px] sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+          >
+            <div className="bg-gradient-to-r from-[#213448] to-[#547792] px-5 py-4 text-white">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[#EAE0CF]/80">
+                Edit Competition ({editTarget.campus})
+              </p>
+              <h3 id="edit-tournament-title" className="mt-0.5 text-base font-extrabold">
+                {editTarget.name}
+              </h3>
+            </div>
+
+            <form onSubmit={handleSaveTournamentEdit} className="space-y-4 p-5">
+              {editError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+                >
+                  {editError}
+                </div>
+              )}
+
+              <Input
+                id="edit-tournament-name"
+                label="Competition name"
+                value={editForm.name}
+                onChange={(e) => setEditForm((p) => ({ ...p, name: e.target.value }))}
+                required
+              />
+
+              <Input
+                id="edit-tournament-start"
+                label="Kickoff date"
+                type="date"
+                value={editForm.startDate}
+                onChange={(e) => setEditForm((p) => ({ ...p, startDate: e.target.value }))}
+                required
+              />
+
+              {editTarget.status === 'REGISTRATION' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <Input
+                    id="edit-tournament-min-players"
+                    label="Min players / club"
+                    type="number"
+                    min={1}
+                    max={30}
+                    value={editForm.minPlayersPerTeam}
+                    onChange={(e) =>
+                      setEditForm((p) => ({ ...p, minPlayersPerTeam: e.target.value }))
+                    }
+                    required
+                  />
+                  <Input
+                    id="edit-tournament-max-players"
+                    label="Max players / club"
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={editForm.maxPlayersPerTeam}
+                    onChange={(e) =>
+                      setEditForm((p) => ({ ...p, maxPlayersPerTeam: e.target.value }))
+                    }
+                    required
+                  />
+                </div>
+              )}
+
+              <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:justify-end">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="sm:!w-auto"
+                  disabled={savingEdit}
+                  onClick={() => setEditTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="sm:!w-auto"
+                  loading={savingEdit}
+                  data-testid="save-edit-tournament-btn"
+                >
+                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Tournament Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-tournament-title"
+          data-testid="delete-tournament-modal"
+          onClick={() => !deletingTournament && setDeleteTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#213448]/65 p-3 backdrop-blur-[2px] sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+          >
+            <div className="bg-gradient-to-r from-[#213448] to-[#547792] px-5 py-4 text-white">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[#EAE0CF]/80">
+                Permanent Competition Deletion
+              </p>
+              <h3 id="delete-tournament-title" className="mt-0.5 text-base font-extrabold">
+                Delete {deleteTarget.name}?
+              </h3>
+            </div>
+
+            <div className="space-y-4 p-5">
+              <div className="rounded-xl border border-red-200 bg-red-50/90 px-4 py-3 text-xs leading-relaxed text-red-900">
+                <p className="font-bold">This action cannot be undone.</p>
+                <p className="mt-1">
+                  Deleting <strong>{deleteTarget.name}</strong> ({deleteTarget.campus}) permanently
+                  removes this competition, its {deleteTarget._count?.teams ?? 0} registered
+                  club(s), groups, fixtures, and market sessions. Player accounts remain untouched.
+                </p>
+              </div>
+
+              {(deleteTarget._count?.teams ?? 0) > 0 && (
+                <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950">
+                  <input
+                    type="checkbox"
+                    checked={acknowledgeTournamentCascade}
+                    onChange={(e) => setAcknowledgeTournamentCascade(e.target.checked)}
+                    data-testid="confirm-delete-tournament-checkbox"
+                    className="mt-0.5 h-4 w-4 rounded border-amber-400 text-red-600 focus:ring-red-600"
+                  />
+                  <span>
+                    I understand this tournament has {deleteTarget._count?.teams} club(s) and
+                    confirm permanent removal.
+                  </span>
+                </label>
+              )}
+
+              {deleteError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+                >
+                  {deleteError}
+                </div>
+              )}
+
+              <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:justify-end">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="sm:!w-auto"
+                  disabled={deletingTournament}
+                  onClick={() => setDeleteTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <button
+                  type="button"
+                  disabled={
+                    deletingTournament ||
+                    ((deleteTarget._count?.teams ?? 0) > 0 && !acknowledgeTournamentCascade)
+                  }
+                  data-testid="confirm-delete-tournament-btn"
+                  onClick={handleConfirmDeleteTournament}
+                  className="inline-flex min-h-[38px] cursor-pointer items-center justify-center rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {deletingTournament ? 'Deleting...' : 'Delete Tournament'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

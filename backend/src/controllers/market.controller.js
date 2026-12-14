@@ -1,6 +1,10 @@
 import { prisma } from '../lib/prisma.js';
 import { getActiveMarketSession } from '../services/marketSessionService.js';
-import { authorizeTeamRosterAction } from '../utils/teamAuthorization.js';
+import {
+	authorizeTeamRosterAction,
+	canManageTournamentScope,
+	isValidUuid,
+} from '../utils/teamAuthorization.js';
 
 const VALID_MARKETS = ['WINTER_MARKET', 'SUMMER_MARKET'];
 
@@ -52,15 +56,18 @@ async function isRosterWindowOpen(tournament) {
  */
 export async function updateTournamentMarket(req, res) {
 	try {
-		const { tournamentId } = req.params;
-		const { marketType, closesAt = null } = req.body;
+		const tournamentId = isValidUuid(req.params.tournamentId);
+		if (!tournamentId) {
+			return res.status(400).json({ message: 'Invalid tournament ID.' });
+		}
+		const { marketType, closesAt = null } = req.body || {};
 
 		const tournament = await prisma.tournament.findUnique({ where: { id: tournamentId } });
 		if (!tournament) {
 			return res.status(404).json({ message: 'Tournament not found.' });
 		}
 
-		if (tournament.bdsId !== req.user.id || tournament.campus !== req.user.campus) {
+		if (!canManageTournamentScope(req.user, tournament)) {
 			return res.status(403).json({ message: 'You can only manage tournaments in your campus.' });
 		}
 
@@ -132,14 +139,22 @@ export async function updateTournamentMarket(req, res) {
  */
 export async function sendTeamInvite(req, res) {
 	try {
-		const { tournamentId, teamId } = req.params;
+		const tournamentId = isValidUuid(req.params.tournamentId);
+		const teamId = isValidUuid(req.params.teamId);
+		if (!tournamentId || !teamId) {
+			return res.status(400).json({ message: 'Invalid tournament or team ID.' });
+		}
 		const { userId, intraLogin } = req.body || {};
 
 		if (!userId && !intraLogin) {
 			return res.status(400).json({ message: 'Provide either userId or intraLogin.' });
 		}
-		if (userId !== undefined && typeof userId !== 'string') {
-			return res.status(400).json({ message: 'userId must be a valid string.' });
+		let cleanTargetUserId = null;
+		if (userId !== undefined && userId !== null && userId !== '') {
+			cleanTargetUserId = isValidUuid(userId);
+			if (!cleanTargetUserId) {
+				return res.status(400).json({ message: 'userId must be a valid UUID.' });
+			}
 		}
 		if (intraLogin !== undefined && typeof intraLogin !== 'string') {
 			return res.status(400).json({ message: 'intraLogin must be a valid string.' });
@@ -172,8 +187,8 @@ export async function sendTeamInvite(req, res) {
 		}
 
 		// 4. Find target player in the same campus
-		const targetPlayer = userId
-			? await prisma.user.findUnique({ where: { id: userId } })
+		const targetPlayer = cleanTargetUserId
+			? await prisma.user.findUnique({ where: { id: cleanTargetUserId } })
 			: await prisma.user.findUnique({ where: { intraLogin: intraLogin.trim().toLowerCase() } });
 
 		if (!targetPlayer || targetPlayer.role !== 'PLAYER' || targetPlayer.status !== 'ACTIVE') {
@@ -307,7 +322,10 @@ export async function getTeamInvites(req, res) {
 
 export async function cancelTeamInvite(req, res) {
 		try {
-			const { inviteId } = req.params;
+			const inviteId = isValidUuid(req.params.inviteId);
+			if (!inviteId) {
+				return res.status(400).json({ message: 'Invalid invitation ID.' });
+			}
 			const invite = await prisma.teamInvite.findUnique({
 				where: { id: inviteId },
 				include: { tournament: true, team: true },
@@ -347,8 +365,11 @@ export async function cancelTeamInvite(req, res) {
  */
 export async function respondToInvite(req, res) {
 	try {
-		const { inviteId } = req.params;
-		const { action } = req.body;
+		const inviteId = isValidUuid(req.params.inviteId);
+		if (!inviteId) {
+			return res.status(400).json({ message: 'Invalid invitation ID.' });
+		}
+		const { action } = req.body || {};
 
 		if (!['ACCEPT', 'DECLINE'].includes(action)) {
 			return res.status(400).json({ message: 'action must be ACCEPT or DECLINE.' });

@@ -217,11 +217,73 @@ export async function getTournamentEligiblePlayers(tournamentId) {
   });
 }
 
+export async function getTeamLogoAvailability(tournamentId = null) {
+  const query = tournamentId
+    ? `?tournamentId=${encodeURIComponent(tournamentId)}`
+    : '';
+  return request(`/api/tournaments/logos/availability${query}`, {
+    method: 'GET',
+  });
+}
+
+export async function updateTournament(tournamentId, payload) {
+  return request(`/api/tournaments/${encodeURIComponent(tournamentId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteTournament(
+  tournamentId,
+  { confirmCascade = false } = {}
+) {
+  const query = confirmCascade ? '?confirmCascade=true' : '';
+  return request(
+    `/api/tournaments/${encodeURIComponent(tournamentId)}${query}`,
+    {
+      method: 'DELETE',
+    }
+  );
+}
+
 export async function createTournamentTeam(tournamentId, payload) {
   return request(`/api/tournaments/${encodeURIComponent(tournamentId)}/teams`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export async function updateTournamentTeam(tournamentId, teamId, payload) {
+  return request(
+    `/api/tournaments/${encodeURIComponent(tournamentId)}/teams/${encodeURIComponent(teamId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function getTeamDeletePreview(tournamentId, teamId) {
+  return request(
+    `/api/tournaments/${encodeURIComponent(tournamentId)}/teams/${encodeURIComponent(teamId)}/delete-preview`,
+    {
+      method: 'GET',
+    }
+  );
+}
+
+export async function deleteTournamentTeam(
+  tournamentId,
+  teamId,
+  { confirmCascade = false } = {}
+) {
+  const query = confirmCascade ? '?confirmCascade=true' : '';
+  return request(
+    `/api/tournaments/${encodeURIComponent(tournamentId)}/teams/${encodeURIComponent(teamId)}${query}`,
+    {
+      method: 'DELETE',
+    }
+  );
 }
 
 export async function assignTeamCaptain(tournamentId, teamId, userId) {
@@ -425,6 +487,19 @@ export async function scheduleMatch(matchId, scheduledAt) {
   return request(`/api/matches/${encodeURIComponent(matchId)}/schedule`, {
     method: 'PATCH',
     body: JSON.stringify({ scheduledAt }),
+  });
+}
+
+export async function getMatchDeletePreview(matchId) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}/delete-preview`, {
+    method: 'GET',
+  });
+}
+
+export async function deleteMatch(matchId, { confirmCascade = false } = {}) {
+  const query = confirmCascade ? '?confirmCascade=true' : '';
+  return request(`/api/matches/${encodeURIComponent(matchId)}${query}`, {
+    method: 'DELETE',
   });
 }
 

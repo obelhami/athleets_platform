@@ -86,15 +86,22 @@ export function canCaptainManageTeamPlayers(user, team) {
  * - BDS (tournaments they own or on their assigned campus)
  * - CAPTAIN (their own team only)
  */
+export function canManageTournamentForUser(user, tournament = null) {
+  if (!user || !tournament) return false;
+  if (user.role === ROLES.SUPER_USER) return true;
+  if (user.role === ROLES.BDS) {
+    return Boolean(user.campus) && tournament.campus === user.campus;
+  }
+  return false;
+}
+
 export function canManageTeamRoster(user, team, tournament = null) {
   if (!user) return false;
   if (user.role === ROLES.SUPER_USER) return true;
   if (user.role === ROLES.BDS) {
+    if (!user.campus) return false;
     if (!tournament) return true;
-    return (
-      tournament.bdsId === user.id ||
-      (Boolean(user.campus) && tournament.campus === user.campus)
-    );
+    return tournament.campus === user.campus;
   }
   if (user.role === ROLES.PLAYER) {
     return isTeamCaptainForUser(team, user);

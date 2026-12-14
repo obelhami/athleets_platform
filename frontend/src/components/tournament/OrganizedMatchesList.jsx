@@ -20,6 +20,7 @@ export function OrganizedMatchesList({
   myTeamId = '',
   canSchedule = false,
   onSaveMatchSchedule,
+  onRequestDeleteMatch,
   emptyTitle = 'No fixtures generated yet',
   emptyDescription = '',
   filterResetKey,
@@ -510,6 +511,7 @@ export function OrganizedMatchesList({
                     canSchedule={canSchedule}
                     myTeamId={myTeamId}
                     onSaveSchedule={onSaveMatchSchedule}
+                    onDeleteMatch={onRequestDeleteMatch}
                   />
                 ))}
               </div>
@@ -563,6 +565,7 @@ export function OrganizedMatchesList({
                             canSchedule={canSchedule}
                             myTeamId={myTeamId}
                             onSaveSchedule={onSaveMatchSchedule}
+                            onDeleteMatch={onRequestDeleteMatch}
                             isNextUpcoming={match.id === organized.nextUpcomingMatchId}
                           />
                         ))}
@@ -628,6 +631,7 @@ export function OrganizedMatchesList({
                                     canSchedule={canSchedule}
                                     myTeamId={myTeamId}
                                     onSaveSchedule={onSaveMatchSchedule}
+                                    onDeleteMatch={onRequestDeleteMatch}
                                   />
                                 ))}
                               </div>
@@ -675,6 +679,7 @@ export function OrganizedMatchesList({
                                       canSchedule={canSchedule}
                                       myTeamId={myTeamId}
                                       onSaveSchedule={onSaveMatchSchedule}
+                                      onDeleteMatch={onRequestDeleteMatch}
                                     />
                                   ))}
                                 </div>
@@ -729,6 +734,7 @@ export function OrganizedMatchesList({
                                         canSchedule={canSchedule}
                                         myTeamId={myTeamId}
                                         onSaveSchedule={onSaveMatchSchedule}
+                                        onDeleteMatch={onRequestDeleteMatch}
                                       />
                                     ))}
                                   </div>
@@ -803,6 +809,7 @@ export function OrganizedMatchesList({
                         canSchedule={canSchedule}
                         myTeamId={myTeamId}
                         onSaveSchedule={onSaveMatchSchedule}
+                        onDeleteMatch={onRequestDeleteMatch}
                       />
                     ))}
                   </div>

@@ -80,7 +80,7 @@ export function Navbar({ user, authChecking = false, onLogout, overlay = false }
             A
           </div>
           <span
-            className={`text-base font-bold tracking-tight ${
+            className={`font-display text-base font-bold tracking-[-0.02em] ${
               overDarkHero ? 'text-white' : 'text-[#213448]'
             }`}
           >

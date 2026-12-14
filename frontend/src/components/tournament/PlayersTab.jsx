@@ -3,8 +3,8 @@ import { Button } from '../Button';
 import { Input } from '../Input';
 import {
   canManageTeamRoster,
+  canManageTournamentForUser,
   isTeamCaptainForUser,
-  isTournamentOrganizer,
 } from '../../utils/permissions';
 import { FootballPlayerCard } from './FootballPlayerCard';
 import { TeamSelect } from './selectors/TeamSelect';
@@ -55,7 +55,7 @@ export function PlayersTab({
   const [selectedEligibleId, setSelectedEligibleId] = useState('');
   const [addingMember, setAddingMember] = useState(false);
 
-  const isOrganizer = isTournamentOrganizer(user.role);
+  const isOrganizer = canManageTournamentForUser(user, tournament);
   const isLeague = tournament?.format === 'LIGA';
   const isTerminalStatus =
     tournament?.status === 'COMPLETED' || tournament?.status === 'CANCELLED';
@@ -82,7 +82,16 @@ export function PlayersTab({
 
     if (Array.isArray(players) && players.length > 0) {
       return players.map((p) => {
-        const team = teamById.get(p.teamId) || null;
+        const team =
+          teamById.get(p.teamId) ||
+          (p.teamName || p.teamLogoUrl
+            ? {
+                id: p.teamId,
+                name: p.teamName || 'Club',
+                logoUrl: p.teamLogoUrl || null,
+                groupId: p.groupId || null,
+              }
+            : null);
         return {
           key: `${p.teamId}:${p.memberId || p.id}`,
           memberId: p.memberId,

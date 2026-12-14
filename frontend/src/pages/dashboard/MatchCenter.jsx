@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Button } from '../../components/Button';
 import { EditFinishedResultModal } from '../../components/match/EditFinishedResultModal';
 import { MatchBoard } from '../../components/match/MatchBoard';
 import { MatchEventModal } from '../../components/match/MatchEventModal';
 import { getEventPresentation, MatchTimeline } from '../../components/match/MatchTimeline';
+import { ConfirmDeleteMatchModal } from '../../components/tournament/ConfirmDeleteMatchModal';
 import { PlayerAvatar, TeamCrest } from '../../components/tournament/TournamentVisuals';
 import {
   addMatchEvent,
+  deleteMatch,
   deleteMatchEvent,
   finishMatch,
   getMatchById,
@@ -47,6 +49,7 @@ function dispatchMatchUpdated(matchObj) {
 export function MatchCenter() {
   const { matchId } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const { toast } = useToast();
   const [allTournaments, setAllTournaments] = useState([]);
 
@@ -83,6 +86,9 @@ export function MatchCenter() {
   // Edit finished match result modal state
   const [editResultOpen, setEditResultOpen] = useState(false);
   const autoOpenedEditResultRef = useRef(false);
+  const [deleteMatchOpen, setDeleteMatchOpen] = useState(false);
+  const [deletingMatch, setDeletingMatch] = useState(false);
+  const [deleteMatchError, setDeleteMatchError] = useState('');
 
   const loadMatch = useCallback(async () => {
     setLoading(true);
@@ -540,6 +546,19 @@ export function MatchCenter() {
                   Edit Result
                 </Button>
               )}
+
+              <button
+                type="button"
+                data-testid="match-center-delete-btn"
+                disabled={actionLoading || deletingMatch}
+                onClick={() => {
+                  setDeleteMatchError('');
+                  setDeleteMatchOpen(true);
+                }}
+                className="inline-flex min-h-[36px] cursor-pointer items-center justify-center rounded-xl border border-red-200 bg-red-50 px-3.5 py-1.5 text-xs font-bold text-red-700 transition hover:border-red-300 hover:bg-red-100 disabled:opacity-50"
+              >
+                Delete Match
+              </button>
             </div>
           </div>
         </section>
@@ -819,6 +838,36 @@ export function MatchCenter() {
           if (!actionLoading) setEditResultOpen(false);
         }}
         onSubmit={handleSaveFinishedResult}
+      />
+
+      <ConfirmDeleteMatchModal
+        open={deleteMatchOpen && canManage}
+        match={match}
+        deleting={deletingMatch}
+        error={deleteMatchError}
+        onCancel={() => {
+          if (!deletingMatch) {
+            setDeleteMatchError('');
+            setDeleteMatchOpen(false);
+          }
+        }}
+        onConfirm={async (confirmCascade = false) => {
+          if (!match?.id || deletingMatch) return;
+          setDeleteMatchError('');
+          setDeletingMatch(true);
+          try {
+            const res = await deleteMatch(match.id, { confirmCascade });
+            setDeleteMatchOpen(false);
+            toast.success(res?.message || 'Match deleted successfully.');
+            navigate(backToMatchesUrl);
+          } catch (err) {
+            const msg = err.message || 'Failed to delete match.';
+            setDeleteMatchError(msg);
+            toast.error(msg);
+          } finally {
+            setDeletingMatch(false);
+          }
+        }}
       />
     </div>
   );

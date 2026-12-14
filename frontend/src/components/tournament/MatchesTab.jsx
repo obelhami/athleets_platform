@@ -22,6 +22,7 @@ export function MatchesTab({
   generateSuccess = '',
   onGenerateFixtures,
   onSaveMatchSchedule,
+  onRequestDeleteMatch,
 }) {
   const isLeague = tournament.format === 'LIGA';
   const [selectedLegs, setSelectedLegs] = useState(tournament.leagueLegs === 2 ? 2 : 1);
@@ -347,6 +348,7 @@ export function MatchesTab({
           myTeamId={myTeamId}
           canSchedule={canManageMatches}
           onSaveMatchSchedule={onSaveMatchSchedule}
+          onRequestDeleteMatch={onRequestDeleteMatch}
           filterResetKey={tournament.leagueLegs}
           emptyTitle="No fixtures generated yet"
           emptyDescription={

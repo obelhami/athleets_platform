@@ -107,12 +107,12 @@ export function Market() {
     try {
       const data = await getTournaments();
       const all = Array.isArray(data?.tournaments) ? data.tournaments : [];
-      // Prioritize tournaments the BDS actually owns/manages
+      // Strictly scope BDS to tournaments belonging to their campus (no cross-campus fallback)
       const manageable =
         user?.role === ROLES.BDS
-          ? all.filter((t) => t.bdsId === user.id && t.campus === user.campus)
+          ? all.filter((t) => Boolean(user.campus) && t.campus === user.campus)
           : all;
-      const list = manageable.length > 0 ? manageable : all;
+      const list = user?.role === ROLES.BDS ? manageable : all;
       setTournaments(list);
 
       setSelectedTournamentId((prev) => {
@@ -196,10 +196,14 @@ export function Market() {
     setMarket(null);
     setLastMarket(null);
     setHistory([]);
-    if (selectedTournamentId) {
+    if (
+      !loadingTournaments &&
+      selectedTournamentId &&
+      tournaments.some((t) => t.id === selectedTournamentId)
+    ) {
       loadMarket();
     }
-  }, [selectedTournamentId, loadMarket]);
+  }, [loadingTournaments, selectedTournamentId, tournaments, loadMarket]);
 
   // Live 1-second countdown ticker while selected tournament's market is OPEN
   useEffect(() => {

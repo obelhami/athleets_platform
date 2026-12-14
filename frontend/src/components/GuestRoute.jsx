@@ -7,9 +7,7 @@ function getSafeAuthenticatedRedirect(from) {
     typeof from === 'string' &&
     (from.startsWith('/dashboard') ||
       from.startsWith('/tournaments') ||
-      from.startsWith('/tournament/') ||
-      from.startsWith('/teams/') ||
-      from.startsWith('/players/'))
+      from.startsWith('/tournament/'))
   ) {
     return from;
   }

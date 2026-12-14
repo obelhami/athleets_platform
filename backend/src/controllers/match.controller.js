@@ -4,8 +4,11 @@ import {
   formatMatchResponse,
   generateRoundRobinFixtures,
 } from '../utils/fixtureGenerator.js';
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import {
+  canManageTournamentScope,
+  canViewTournamentScope,
+  isValidUuid,
+} from '../utils/teamAuthorization.js';
 
 const VALID_MATCH_STAGES = [
   'LIGA',
@@ -123,37 +126,15 @@ const MATCH_DETAIL_INCLUDE = {
 };
 
 function validateUuid(value) {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  return UUID_REGEX.test(trimmed) ? trimmed : null;
+  return isValidUuid(value);
 }
 
 function canViewTournament(user, tournament) {
-  if (!user || !tournament) return false;
-  if (user.role === 'SUPER_USER') return true;
-  if (user.role === 'BDS') {
-    return (
-      tournament.bdsId === user.id ||
-      (Boolean(user.campus) && tournament.campus === user.campus)
-    );
-  }
-  if (user.role === 'PLAYER') {
-    return (
-      Boolean(user.campus) &&
-      tournament.campus === user.campus &&
-      ['REGISTRATION', 'READY_TO_START', 'ONGOING', 'COMPLETED'].includes(tournament.status)
-    );
-  }
-  return false;
+  return canViewTournamentScope(user, tournament);
 }
 
 function canManageTournamentMatches(user, tournament) {
-  if (!user || !tournament) return false;
-  if (user.role === 'SUPER_USER') return true;
-  if (user.role === 'BDS') {
-    return tournament.bdsId === user.id && tournament.campus === user.campus;
-  }
-  return false;
+  return canManageTournamentScope(user, tournament);
 }
 
 function sortMatchEventsChronologically(events = []) {
@@ -253,19 +234,10 @@ export async function createMatch(req, res) {
       });
     }
 
-    // 5. Check tournament ownership and permissions
-    if (
-      req.user.role === 'BDS' &&
-      tournament.bdsId !== req.user.id
-    ) {
+    // 5. Check tournament campus authorization & permissions
+    if (!canManageTournamentMatches(req.user, tournament)) {
       return res.status(403).json({
-        message: 'You cannot create matches for this tournament.',
-      });
-    }
-
-    if (!['BDS', 'SUPER_USER'].includes(req.user.role)) {
-      return res.status(403).json({
-        message: 'You are not authorized to create matches.',
+        message: 'You are not authorized to create matches for this tournament.',
       });
     }
 
@@ -702,9 +674,10 @@ export async function getMatches(req, res) {
     }
 
     if (req.user.role === 'BDS') {
-      where.tournament = req.user.campus
-        ? { OR: [{ bdsId: req.user.id }, { campus: req.user.campus }] }
-        : { bdsId: req.user.id };
+      if (!req.user.campus) {
+        return res.status(200).json({ matches: [] });
+      }
+      where.tournament = { campus: req.user.campus };
     } else if (req.user.role === 'PLAYER') {
       if (!req.user.campus) {
         return res.status(200).json({ matches: [] });
@@ -2246,5 +2219,303 @@ export async function getTournamentStatistics(req, res) {
   } catch (error) {
     console.error('GET TOURNAMENT STATISTICS ERROR:', error);
     return res.status(500).json({ message: 'Failed to load tournament statistics.' });
+  }
+}
+
+const KNOCKOUT_STAGE_DEPTH = {
+  ROUND_OF_16: 1,
+  QUARTER_FINAL: 2,
+  SEMI_FINAL: 3,
+  PLAYOFF: 4,
+  FINAL: 4,
+};
+
+function resolveEffectiveMatchWinnerId(match) {
+  if (!match) return null;
+  if (match.winnerTeamId) return match.winnerTeamId;
+  if (match.status === 'FINISHED') {
+    if (Number(match.homeScore) > Number(match.awayScore)) return match.homeTeamId;
+    if (Number(match.awayScore) > Number(match.homeScore)) return match.awayTeamId;
+  }
+  return null;
+}
+
+/**
+ * Computes MatchEvent counts and any downstream knockout fixtures invalidated if `match` is deleted.
+ */
+async function analyzeMatchDeletionImpact(db, match) {
+  const eventsCount = await db.matchEvent.count({ where: { matchId: match.id } });
+
+  if (!PROPAGATION_STAGE_SET.has(match.stage)) {
+    return {
+      eventsCount,
+      hasDownstreamImpact: false,
+      hasLiveOrFinishedDownstream: false,
+      downstreamMatches: [],
+    };
+  }
+
+  const allKnockoutMatches = await db.match.findMany({
+    where: {
+      tournamentId: match.tournamentId,
+      stage: { in: ['ROUND_OF_16', 'QUARTER_FINAL', 'SEMI_FINAL', 'PLAYOFF', 'FINAL'] },
+      id: { not: match.id },
+    },
+    include: {
+      ...MATCH_INCLUDE,
+      _count: { select: { events: true } },
+    },
+    orderBy: [{ roundNumber: 'asc' }, { createdAt: 'asc' }],
+  });
+
+  const queue = [];
+  const winnerId = resolveEffectiveMatchWinnerId(match);
+  const loserId = winnerId
+    ? winnerId === match.homeTeamId
+      ? match.awayTeamId
+      : match.homeTeamId
+    : null;
+
+  const seedTeamIds = winnerId ? [winnerId] : [match.homeTeamId, match.awayTeamId].filter(Boolean);
+  if (KNOCKOUT_NEXT_STAGE[match.stage]) {
+    for (const teamId of seedTeamIds) {
+      queue.push({ targetStage: KNOCKOUT_NEXT_STAGE[match.stage], teamId });
+    }
+  }
+  if (match.stage === 'SEMI_FINAL') {
+    const thirdPlaceSeedIds = loserId ? [loserId] : [match.homeTeamId, match.awayTeamId].filter(Boolean);
+    for (const teamId of thirdPlaceSeedIds) {
+      queue.push({ targetStage: 'PLAYOFF', teamId });
+    }
+  }
+
+  const affectedMap = new Map();
+  const visitedEdges = new Set();
+
+  while (queue.length > 0) {
+    const edge = queue.shift();
+    const edgeKey = `${edge.targetStage}:${edge.teamId}`;
+    if (visitedEdges.has(edgeKey)) continue;
+    visitedEdges.add(edgeKey);
+
+    for (const cand of allKnockoutMatches) {
+      if (cand.stage !== edge.targetStage) continue;
+      if (cand.homeTeamId !== edge.teamId && cand.awayTeamId !== edge.teamId) continue;
+
+      if (!affectedMap.has(cand.id)) {
+        affectedMap.set(cand.id, cand);
+
+        const nextStage = cand.stage !== 'PLAYOFF' ? KNOCKOUT_NEXT_STAGE[cand.stage] : null;
+        if (nextStage) {
+          const candWinner = resolveEffectiveMatchWinnerId(cand);
+          const nextTeams = candWinner ? [candWinner] : [cand.homeTeamId, cand.awayTeamId].filter(Boolean);
+          for (const tId of nextTeams) {
+            queue.push({ targetStage: nextStage, teamId: tId });
+          }
+        }
+        if (cand.stage === 'SEMI_FINAL') {
+          const candWinner = resolveEffectiveMatchWinnerId(cand);
+          const candLoser = candWinner
+            ? candWinner === cand.homeTeamId
+              ? cand.awayTeamId
+              : cand.homeTeamId
+            : null;
+          const thirdTeams = candLoser ? [candLoser] : [cand.homeTeamId, cand.awayTeamId].filter(Boolean);
+          for (const tId of thirdTeams) {
+            queue.push({ targetStage: 'PLAYOFF', teamId: tId });
+          }
+        }
+      }
+    }
+  }
+
+  const downstreamMatches = Array.from(affectedMap.values())
+    .sort((a, b) => (KNOCKOUT_STAGE_DEPTH[b.stage] || 0) - (KNOCKOUT_STAGE_DEPTH[a.stage] || 0))
+    .map((m) => ({
+      id: m.id,
+      stage: m.stage,
+      stageLabel: KNOCKOUT_STAGE_LABELS[m.stage] || m.stage,
+      status: m.status,
+      homeTeam: m.homeTeam,
+      awayTeam: m.awayTeam,
+      homeScore: m.homeScore,
+      awayScore: m.awayScore,
+      scheduledAt: m.scheduledAt,
+      eventsCount: m._count?.events ?? 0,
+    }));
+
+  return {
+    eventsCount,
+    hasDownstreamImpact: downstreamMatches.length > 0,
+    hasLiveOrFinishedDownstream: downstreamMatches.some(
+      (m) => m.status === 'LIVE' || m.status === 'FINISHED'
+    ),
+    downstreamMatches,
+  };
+}
+
+/**
+ * GET /api/matches/:matchId/delete-preview
+ * Returns match metadata, recorded event count, and any affected downstream knockout matches
+ * so BDS / SUPER_USER see exact deletion consequences before confirming.
+ */
+export async function getMatchDeletePreview(req, res) {
+  try {
+    const matchId = validateUuid(req.params.matchId);
+    if (!matchId) {
+      return res.status(400).json({ message: 'Invalid match ID.' });
+    }
+
+    const match = await prisma.match.findUnique({
+      where: { id: matchId },
+      include: {
+        ...MATCH_INCLUDE,
+        tournament: {
+          select: {
+            id: true,
+            name: true,
+            campus: true,
+            bdsId: true,
+            format: true,
+            status: true,
+          },
+        },
+      },
+    });
+
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found.' });
+    }
+
+    if (!canManageTournamentMatches(req.user, match.tournament)) {
+      return res.status(403).json({
+        message: 'You are not authorized to delete this match.',
+      });
+    }
+
+    const impact = await analyzeMatchDeletionImpact(prisma, match);
+
+    return res.status(200).json({
+      match: formatMatchResponse(match),
+      impact,
+    });
+  } catch (error) {
+    console.error('MATCH DELETE PREVIEW ERROR:', error);
+    return res.status(500).json({ message: 'Failed to inspect match deletion impact.' });
+  }
+}
+
+/**
+ * DELETE /api/matches/:matchId
+ * Permanently deletes a match and its recorded MatchEvent rows inside a database transaction.
+ * Restricted strictly to SUPER_USER or owning campus BDS.
+ * If deleting a knockout match invalidates downstream bracket matches (especially LIVE/FINISHED),
+ * requires explicit confirmCascade=true confirmation (returning 409 otherwise so no downstream data
+ * is ever silently destroyed). Never deletes teams, players, groups, or the tournament.
+ */
+export async function deleteMatch(req, res) {
+  try {
+    const matchId = validateUuid(req.params.matchId);
+    if (!matchId) {
+      return res.status(400).json({ message: 'Invalid match ID.' });
+    }
+
+    const rawConfirmCascade =
+      req.query?.confirmCascade === 'true' ||
+      req.query?.confirmCascade === true ||
+      req.body?.confirmCascade === true;
+
+    const match = await prisma.match.findUnique({
+      where: { id: matchId },
+      include: {
+        ...MATCH_INCLUDE,
+        tournament: {
+          select: {
+            id: true,
+            name: true,
+            campus: true,
+            bdsId: true,
+            format: true,
+            status: true,
+          },
+        },
+      },
+    });
+
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found.' });
+    }
+
+    if (!canManageTournamentMatches(req.user, match.tournament)) {
+      return res.status(403).json({
+        message: 'You are not authorized to delete this match.',
+      });
+    }
+
+    const txResult = await prisma.$transaction(async (tx) => {
+      const impact = await analyzeMatchDeletionImpact(tx, match);
+
+      if (impact.hasDownstreamImpact && !rawConfirmCascade) {
+        return {
+          requiresConfirmation: true,
+          impact,
+        };
+      }
+
+      const downstreamIds = impact.downstreamMatches.map((m) => m.id);
+      if (downstreamIds.length > 0) {
+        await tx.matchEvent.deleteMany({
+          where: { matchId: { in: downstreamIds } },
+        });
+        // Delete deepest downstream stages before earlier ones
+        for (const dsMatch of impact.downstreamMatches) {
+          await tx.match.delete({ where: { id: dsMatch.id } });
+        }
+      }
+
+      await tx.matchEvent.deleteMany({
+        where: { matchId: match.id },
+      });
+
+      await tx.match.delete({
+        where: { id: match.id },
+      });
+
+      return {
+        requiresConfirmation: false,
+        deletedMatchId: match.id,
+        deletedDownstreamIds: downstreamIds,
+        impact,
+      };
+    });
+
+    if (txResult.requiresConfirmation) {
+      const summaryNames = txResult.impact.downstreamMatches
+        .map(
+          (m) =>
+            `${m.stageLabel} (${m.homeTeam?.name || 'Home'} vs ${m.awayTeam?.name || 'Away'} · ${m.status})`
+        )
+        .join(', ');
+      return res.status(409).json({
+        code: 'KNOCKOUT_IMPACT_CONFIRMATION_REQUIRED',
+        message: txResult.impact.hasLiveOrFinishedDownstream
+          ? `Deleting this match will also invalidate and remove active or completed downstream knockout fixture(s): ${summaryNames}. Confirm deletion to proceed.`
+          : `Deleting this match affects downstream knockout bracket fixture(s): ${summaryNames}. Confirm deletion to clean up affected bracket fixtures.`,
+        impact: txResult.impact,
+      });
+    }
+
+    const downstreamRemovedCount = txResult.deletedDownstreamIds.length;
+    return res.status(200).json({
+      message:
+        downstreamRemovedCount > 0
+          ? `Match deleted along with ${downstreamRemovedCount} affected downstream knockout fixture${downstreamRemovedCount === 1 ? '' : 's'}.`
+          : 'Match deleted successfully.',
+      deletedMatchId: txResult.deletedMatchId,
+      deletedDownstreamIds: txResult.deletedDownstreamIds,
+    });
+  } catch (error) {
+    console.error('DELETE MATCH ERROR:', error);
+    return res.status(500).json({ message: 'Failed to delete match.' });
   }
 }

@@ -23,6 +23,7 @@ export function MatchCard({
   canSchedule = false,
   myTeamId = '',
   onSaveSchedule,
+  onDeleteMatch,
   isNextUpcoming = false,
 }) {
   const location = useLocation();
@@ -309,6 +310,17 @@ export function MatchCard({
               >
                 {kickoff ? 'Reschedule' : 'Schedule Match'}
               </Button>
+            )}
+            {canSchedule && typeof onDeleteMatch === 'function' && (
+              <button
+                type="button"
+                onClick={() => onDeleteMatch(match)}
+                data-testid={`delete-match-btn-${match.id}`}
+                aria-label={`Delete ${match.homeTeam?.name || 'Home'} vs ${match.awayTeam?.name || 'Away'}`}
+                className="inline-flex min-h-[36px] w-full cursor-pointer items-center justify-center rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 transition hover:border-red-300 hover:bg-red-100 min-[380px]:w-auto"
+              >
+                Delete
+              </button>
             )}
           </div>
         </div>

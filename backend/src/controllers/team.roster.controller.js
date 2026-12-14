@@ -1,13 +1,12 @@
 import { prisma } from '../lib/prisma.js';
 import { getActiveMarketSession } from '../services/marketSessionService.js';
-import { authorizeTeamRosterAction } from '../utils/teamAuthorization.js';
+import { authorizeTeamRosterAction, isValidUuid } from '../utils/teamAuthorization.js';
 
 const USER_PUBLIC_SELECT = {
 	id: true,
 	firstName: true,
 	lastName: true,
 	intraLogin: true,
-	email: true,
 	avatarUrl: true,
 	campus: true,
 };
@@ -97,9 +96,10 @@ export async function addTeamMember(req, res) {
 			});
 		}
 
-		if (userId !== undefined && typeof userId !== 'string') {
-			return res.status(400).json({ message: 'userId must be a valid string.' });
+		if (userId !== undefined && userId !== null && userId !== '' && !isValidUuid(userId)) {
+			return res.status(400).json({ message: 'userId must be a valid UUID.' });
 		}
+		const cleanTargetUserId = userId ? isValidUuid(userId) : null;
 		if (intraLogin !== undefined && typeof intraLogin !== 'string') {
 			return res.status(400).json({ message: 'intraLogin must be a valid string.' });
 		}
@@ -131,8 +131,8 @@ export async function addTeamMember(req, res) {
 		}
 
 		// 2. Locate target player by ID or 42 intraLogin
-		const targetPlayer = userId
-			? await prisma.user.findUnique({ where: { id: userId } })
+		const targetPlayer = cleanTargetUserId
+			? await prisma.user.findUnique({ where: { id: cleanTargetUserId } })
 			: await prisma.user.findUnique({ where: { intraLogin: intraLogin.trim().toLowerCase() } });
 
 		if (!targetPlayer || targetPlayer.role !== 'PLAYER' || targetPlayer.status !== 'ACTIVE') {
@@ -230,7 +230,11 @@ export async function addTeamMember(req, res) {
  */
 export async function removeTeamMember(req, res) {
 	try {
-		const { tournamentId, teamId, memberUserId } = req.params;
+		const { tournamentId, teamId } = req.params;
+		const memberUserId = isValidUuid(req.params.memberUserId);
+		if (!memberUserId) {
+			return res.status(400).json({ message: 'Invalid member user ID.' });
+		}
 
 		// 1. Verify role and tournament scope
 		const check = await verifyRosterManager(tournamentId, teamId, req.user, true);

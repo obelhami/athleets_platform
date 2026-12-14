@@ -67,7 +67,14 @@ export function App() {
           <Route path="/tournament" element={<Navigate to="/tournaments" replace />} />
 
           {/* Standard Dashboard environment */}
-          <Route path="/dashboard" element={<DashboardLayout />}>
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute allowedRoles={[ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER]}>
+                <DashboardLayout />
+              </ProtectedRoute>
+            }
+          >
             <Route index element={<Overview />} />
             <Route
               path="bds-requests"

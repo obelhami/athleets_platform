@@ -9,32 +9,18 @@ import {
 	MIN_MARKET_DURATION_SECONDS,
 } from '../services/marketSessionService.js';
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function validateUuid(value) {
-	if (typeof value !== 'string') return null;
-	const trimmed = value.trim();
-	return UUID_REGEX.test(trimmed) ? trimmed : null;
-}
+import {
+	canManageTournamentScope,
+	isValidUuid as validateUuid,
+} from '../utils/teamAuthorization.js';
 
 function canManageTournamentMarket(user, tournament) {
-	if (!user || !tournament) return false;
-	if (user.role === 'SUPER_USER') return true;
-	if (user.role === 'BDS') {
-		return tournament.bdsId === user.id && tournament.campus === user.campus;
-	}
-	return false;
+	return canManageTournamentScope(user, tournament);
 }
 
 async function canViewTournamentMarket(user, tournament) {
 	if (!user || !tournament) return false;
-	if (user.role === 'SUPER_USER') return true;
-	if (user.role === 'BDS') {
-		return (
-			tournament.bdsId === user.id ||
-			(Boolean(user.campus) && tournament.campus === user.campus)
-		);
-	}
+	if (canManageTournamentScope(user, tournament)) return true;
 	if (user.role === 'PLAYER') {
 		// Players and captains can view market status strictly for tournaments they participate in
 		const membership = await prisma.teamMember.findFirst({

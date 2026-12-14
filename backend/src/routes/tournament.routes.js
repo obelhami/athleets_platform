@@ -8,8 +8,14 @@ import {
 	getTournamentMatches,
 	createTournament,
 	createTournamentTeam,
+	deleteTournament,
+	deleteTournamentTeam,
 	assignTeamCaptain,
+	updateTournament,
 	updateTournamentStatus,
+	updateTournamentTeam,
+	getTeamDeletePreview,
+	getTeamLogoAvailability,
 } from '../controllers/tournament.controller.js';
 import {
 	getTeamRoster,
@@ -35,6 +41,9 @@ const router = Router();
 // Tournament listing & creation
 router.get('/', authenticate, getTournaments);
 router.post('/', authenticate, authorize('BDS', 'SUPER_USER'), createTournament);
+router.get('/logos/availability', authenticate, getTeamLogoAvailability);
+router.patch('/:tournamentId', authenticate, authorize('BDS', 'SUPER_USER'), updateTournament);
+router.delete('/:tournamentId', authenticate, authorize('BDS', 'SUPER_USER'), deleteTournament);
 router.get('/:tournamentId/groups', authenticate, getTournamentGroups);
 router.get('/:tournamentId/teams', authenticate, getTournamentTeams);
 router.get('/:tournamentId/players', authenticate, getTournamentPlayers);
@@ -47,6 +56,9 @@ router.post(
 	generateTournamentFixtures
 );
 router.post('/:tournamentId/teams', authenticate, authorize('BDS', 'SUPER_USER'), createTournamentTeam);
+router.patch('/:tournamentId/teams/:teamId', authenticate, authorize('BDS', 'SUPER_USER'), updateTournamentTeam);
+router.get('/:tournamentId/teams/:teamId/delete-preview', authenticate, authorize('BDS', 'SUPER_USER'), getTeamDeletePreview);
+router.delete('/:tournamentId/teams/:teamId', authenticate, authorize('BDS', 'SUPER_USER'), deleteTournamentTeam);
 router.put('/:tournamentId/teams/:teamId/captain', authenticate, authorize('BDS', 'SUPER_USER'), assignTeamCaptain);
 router.patch('/:tournamentId/status', authenticate, authorize('BDS', 'SUPER_USER'), updateTournamentStatus);
 router.patch('/:tournamentId/market', authenticate, authorize('BDS', 'SUPER_USER'), updateTournamentMarket);

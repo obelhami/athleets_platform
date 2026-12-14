@@ -2,16 +2,17 @@ import { useMemo, useState } from 'react';
 import { Button } from '../Button';
 import { Input } from '../Input';
 import {
-  ROLES,
   canAssignCaptain,
   canCreateGroups,
   canCreateTeams,
   canManageTeamRoster,
+  canManageTournamentForUser,
   isTeamCaptainForUser,
 } from '../../utils/permissions';
 import { TeamCrest } from './TournamentVisuals';
 import { FootballPlayerCard } from './FootballPlayerCard';
 import { PlayerSelect } from './selectors/PlayerSelect';
+import { TeamLogoPicker } from './selectors/TeamLogoPicker';
 
 function getTeamCaptainMember(team) {
   return (team?.members || []).find((m) => m.role === 'CAPTAIN') || null;
@@ -30,6 +31,7 @@ export function TeamsTab({
   setTeamName,
   teamLogoUrl,
   setTeamLogoUrl,
+  takenLogos = [],
   initialCaptainId,
   setInitialCaptainId,
   eligiblePlayers = [],
@@ -43,6 +45,8 @@ export function TeamsTab({
   onViewTeamRoster,
   onAddPlayerToTeam,
   onOpenAssignCaptainModal,
+  onOpenEditTeamModal,
+  onRequestDeleteTeam,
   onRequestRemoveTeamFromGroup,
   onManageOwnCaptainTeam,
   onOpenPlayer,
@@ -50,15 +54,11 @@ export function TeamsTab({
   playerCardThemesById = {},
 }) {
   const isLeague = tournament.format === 'LIGA';
-  const showCreateTeam = canCreateTeams(user.role);
-  const canManageTeamLeadership =
-    canAssignCaptain(user.role) &&
-    (user.role === ROLES.SUPER_USER ||
-      (user.role === ROLES.BDS &&
-        tournament.bdsId === user.id &&
-        tournament.campus === user.campus));
+  const canManageTournament = canManageTournamentForUser(user, tournament);
+  const showCreateTeam = canCreateTeams(user.role) && canManageTournament;
+  const canManageTeamLeadership = canAssignCaptain(user.role) && canManageTournament;
   const showAssignCaptain = canManageTeamLeadership && tournament.status !== 'CANCELLED';
-  const showGroupActions = canCreateGroups(user.role);
+  const showGroupActions = canCreateGroups(user.role) && canManageTournament;
   const [showCreatePanel, setShowCreatePanel] = useState(teams.length === 0);
   const [showInitialCaptainPicker, setShowInitialCaptainPicker] = useState(false);
 
@@ -155,21 +155,24 @@ export function TeamsTab({
           )}
 
           <form onSubmit={onCreateTeam} className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Input
-                id="teams-tab-name"
-                label="Club name"
-                value={teamName}
-                onChange={(e) => setTeamName(e.target.value)}
-                placeholder="Atlas Lions 1337"
-                required
-              />
-              <Input
-                id="teams-tab-logo"
-                label="Crest / Logo URL (optional)"
+            <Input
+              id="teams-tab-name"
+              label="Club name"
+              value={teamName}
+              onChange={(e) => setTeamName(e.target.value)}
+              placeholder="Atlas Lions 1337"
+              required
+            />
+
+            <div className="space-y-1.5">
+              <p className="text-xs font-semibold text-[#213448]">Club Crest / Logo</p>
+              <TeamLogoPicker
+                idPrefix="teams-tab-logo"
+                teamName={teamName}
                 value={teamLogoUrl}
-                onChange={(e) => setTeamLogoUrl(e.target.value)}
-                placeholder="https://..."
+                onChange={setTeamLogoUrl}
+                takenLogos={takenLogos}
+                disabled={creatingTeam || tournament.status !== 'REGISTRATION'}
               />
             </div>
 
@@ -401,31 +404,55 @@ export function TeamsTab({
                     )}
                   </div>
 
-                  {(showAssignCaptain || (showGroupActions && !isLeague && team.groupId && onRequestRemoveTeamFromGroup)) && (
+                  {(canManageTournament || (showGroupActions && !isLeague && team.groupId && onRequestRemoveTeamFromGroup)) && (
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
-                      {showAssignCaptain && (canAddPlayersToClub && onAddPlayerToTeam && !isOwnCaptainTeam || isOwnCaptainTeam) && (
-                        <button
-                          type="button"
-                          onClick={() => onOpenAssignCaptainModal(team)}
-                          className="cursor-pointer font-semibold text-[#547792] transition-colors hover:text-[#213448]"
-                        >
-                          {captain ? 'Change Captain' : 'Assign Captain'}
-                        </button>
-                      )}
-                      {showGroupActions && !isLeague && team.groupId && onRequestRemoveTeamFromGroup && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onRequestRemoveTeamFromGroup(
-                              { id: team.groupId, name: groupLabel || 'Group' },
-                              team
-                            )
-                          }
-                          className="cursor-pointer font-medium text-[#547792] transition-colors hover:text-red-600"
-                        >
-                          Remove from Group
-                        </button>
-                      )}
+                      <div className="flex flex-wrap items-center gap-3">
+                        {canManageTournament && onOpenEditTeamModal && (
+                          <button
+                            type="button"
+                            data-testid={`edit-team-btn-${team.id}`}
+                            onClick={() => onOpenEditTeamModal(team)}
+                            className="cursor-pointer font-semibold text-[#547792] transition-colors hover:text-[#213448]"
+                          >
+                            Edit Club &amp; Logo
+                          </button>
+                        )}
+                        {showAssignCaptain && (canAddPlayersToClub && onAddPlayerToTeam && !isOwnCaptainTeam || isOwnCaptainTeam) && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenAssignCaptainModal(team)}
+                            className="cursor-pointer font-semibold text-[#547792] transition-colors hover:text-[#213448]"
+                          >
+                            {captain ? 'Change Captain' : 'Assign Captain'}
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        {showGroupActions && !isLeague && team.groupId && onRequestRemoveTeamFromGroup && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onRequestRemoveTeamFromGroup(
+                                { id: team.groupId, name: groupLabel || 'Group' },
+                                team
+                              )
+                            }
+                            className="cursor-pointer font-medium text-[#547792] transition-colors hover:text-red-600"
+                          >
+                            Remove from Group
+                          </button>
+                        )}
+                        {canManageTournament && onRequestDeleteTeam && (
+                          <button
+                            type="button"
+                            data-testid={`delete-team-btn-${team.id}`}
+                            onClick={() => onRequestDeleteTeam(team)}
+                            className="cursor-pointer font-semibold text-red-600 transition-colors hover:text-red-700"
+                          >
+                            Delete Team
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

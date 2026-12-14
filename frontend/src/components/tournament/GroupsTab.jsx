@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Button } from '../Button';
 import { Input } from '../Input';
-import { canCreateGroups } from '../../utils/permissions';
+import { canCreateGroups, canManageTournamentForUser } from '../../utils/permissions';
 import { GroupStandingsSection } from './GroupStandingsSection';
 import { PlayerAvatar, TeamCrest } from './TournamentVisuals';
 import { GroupSelect } from './selectors/GroupSelect';
@@ -45,7 +45,7 @@ export function GroupsTab({
   onViewTeamRoster,
   onOpenPlayer,
 }) {
-  const showGroupActions = canCreateGroups(user.role);
+  const showGroupActions = canCreateGroups(user.role) && canManageTournamentForUser(user, tournament);
   const targetGroupCount = Number(tournament.groupCount) || 0;
   const groupsComplete = targetGroupCount > 0 && groups.length >= targetGroupCount;
   const missingGroupsCount =

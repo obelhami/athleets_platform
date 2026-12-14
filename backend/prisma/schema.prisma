@@ -236,6 +236,7 @@ model Team {
   updatedAt DateTime @updatedAt
 
   @@unique([tournamentId, name])
+  @@unique([tournamentId, logoUrl])
   @@index([tournamentId])
   @@index([groupId])
 }

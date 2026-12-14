@@ -2,6 +2,7 @@
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 html {
@@ -119,6 +120,52 @@ code {
 
 .athleets-hero-in {
   animation: athleets-hero-in 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Homepage premium typography & reveal primitives */
+@keyframes athleets-cursor-blink {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  55%,
+  100% {
+    opacity: 0.12;
+  }
+}
+
+.athleets-typed-cursor {
+  display: inline-block;
+  width: 2.5px;
+  height: 0.88em;
+  margin-left: 0.12em;
+  vertical-align: -0.08em;
+  border-radius: 9999px;
+  background-color: #eae0cf;
+}
+
+.athleets-typed-cursor[data-idle="true"] {
+  animation: athleets-cursor-blink 1.05s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.athleets-hero-stagger {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0);
+  animation: athleets-hero-in 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.athleets-reveal {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0);
+  transition:
+    opacity 540ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 540ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.athleets-reveal[data-visible="true"] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
 }
 
 .athleets-float {
@@ -315,8 +362,17 @@ code {
   .athleets-track-slide,
   .athleets-tournament-enter,
   .athleets-tab-panel,
-  .athleets-hero-in {
+  .athleets-hero-in,
+  .athleets-hero-stagger,
+  .athleets-typed-cursor {
     animation: none !important;
+  }
+
+  .athleets-hero-stagger,
+  .athleets-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
   }
 
   .athleets-fc-tilt {

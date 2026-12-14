@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import {
   addTeamToGroup,
   addTeamMember,
@@ -7,8 +7,11 @@ import {
   createGroup,
   createMatch,
   createTournamentTeam,
+  deleteMatch,
+  deleteTournamentTeam,
   generateTournamentFixtures,
   getMarketStatus,
+  getTeamLogoAvailability,
   getTeamRoster,
   getTournamentEligiblePlayers,
   getTournamentGroups,
@@ -23,10 +26,12 @@ import {
   sendTeamInvite,
   updateTournamentMarket,
   updateTournamentStatus,
+  updateTournamentTeam,
 } from '../../services/auth';
 import { useToast } from '../../context/ToastContext';
 import { buildAutoGroupNames } from '../../utils/groupNames';
 import {
+  canManageTournamentForUser,
   findCaptainTeamForUser,
   findPlayerTeamForUser,
   isTournamentOrganizer,
@@ -59,7 +64,10 @@ import {
 import { ManagementTab } from '../../components/tournament/ManagementTab';
 import { PlayerProfileModal } from '../../components/tournament/TournamentVisuals';
 import { AssignCaptainModal } from '../../components/tournament/selectors/AssignCaptainModal';
+import { ConfirmDeleteMatchModal } from '../../components/tournament/ConfirmDeleteMatchModal';
+import { ConfirmDeleteTeamModal } from '../../components/tournament/ConfirmDeleteTeamModal';
 import { ConfirmRemoveFromGroupModal } from '../../components/tournament/ConfirmRemoveFromGroupModal';
+import { EditTeamModal } from '../../components/tournament/EditTeamModal';
 import { TournamentStatisticsPanel } from '../../components/tournament/TournamentStatisticsPanel';
 import { StandingsTab } from '../../components/tournament/StandingsTab';
 import { PlayerTournamentView } from '../../components/tournament/player/PlayerTournamentView';
@@ -296,17 +304,21 @@ export function TournamentDetail() {
     );
   }
 
-  return (
-    <OrganizerTournamentDetail
-      tournamentId={resolvedTournament.id}
-      user={user}
-      tournamentSlug={canonicalSlug}
-      urlSection={rawSection}
-      requestedTabId={requestedTabId}
-      isSectionSyntaxValid={isSectionSyntaxValid}
-      initialAllTournaments={allTournaments}
-    />
-  );
+  if (user?.role === ROLES.SUPER_USER || user?.role === ROLES.BDS) {
+    return (
+      <OrganizerTournamentDetail
+        tournamentId={resolvedTournament.id}
+        user={user}
+        tournamentSlug={canonicalSlug}
+        urlSection={rawSection}
+        requestedTabId={requestedTabId}
+        isSectionSyntaxValid={isSectionSyntaxValid}
+        initialAllTournaments={allTournaments}
+      />
+    );
+  }
+
+  return <Navigate to="/dashboard" replace />;
 }
 
 function OrganizerTournamentDetail({
@@ -352,6 +364,16 @@ function OrganizerTournamentDetail({
   // Modals
   const [activePlayerEntry, setActivePlayerEntry] = useState(null);
   const [captainModalTeam, setCaptainModalTeam] = useState(null);
+  const [editTeamModalTeam, setEditTeamModalTeam] = useState(null);
+  const [savingTeamEdit, setSavingTeamEdit] = useState(false);
+  const [deleteTeamTarget, setDeleteTeamTarget] = useState(null);
+  const [deletingTeam, setDeletingTeam] = useState(false);
+  const [deleteTeamError, setDeleteTeamError] = useState('');
+  const [editTeamError, setEditTeamError] = useState('');
+  const [takenLogos, setTakenLogos] = useState([]);
+  const [deleteMatchTarget, setDeleteMatchTarget] = useState(null);
+  const [deletingMatch, setDeletingMatch] = useState(false);
+  const [deleteMatchError, setDeleteMatchError] = useState('');
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
   // Create team state (initial captain selected visually from eligible players!)
@@ -496,7 +518,7 @@ function OrganizerTournamentDetail({
   }, [marketSession, marketRemainingMs, loadTournamentMarketStatus]);
 
   const loadEligiblePlayers = useCallback(async () => {
-    if (!isOrganizer || !tournamentId) {
+    if (!canManageTournamentForUser(user, tournament) || !tournamentId) {
       setEligiblePlayers([]);
       setEligiblePlayersError('');
       return;
@@ -512,7 +534,7 @@ function OrganizerTournamentDetail({
     } finally {
       setLoadingEligiblePlayers(false);
     }
-  }, [isOrganizer, tournamentId]);
+  }, [user, tournament, tournamentId]);
 
   const loadTournamentAndTeams = useCallback(async ({ silent = false } = {}) => {
     setTournamentError('');
@@ -560,14 +582,18 @@ function OrganizerTournamentDetail({
       }
 
       try {
-        const [teamsResult, groupsResult, playersResult, matchesResult, statsResult] =
+        const [teamsResult, groupsResult, playersResult, matchesResult, statsResult, logosResult] =
           await Promise.allSettled([
             getTournamentTeams(tournamentId),
             isLeagueFormat ? Promise.resolve({ groups: [] }) : getTournamentGroups(tournamentId),
             getTournamentPlayers(tournamentId),
             getTournamentMatches(tournamentId),
             getTournamentStatistics(tournamentId),
+            getTeamLogoAvailability(tournamentId),
           ]);
+        if (logosResult.status === 'fulfilled') {
+          setTakenLogos(logosResult.value?.takenLogos || []);
+        }
 
         if (teamsResult.status === 'fulfilled') {
           const resolvedTeams = teamsResult.value?.teams || [];
@@ -686,9 +712,12 @@ function OrganizerTournamentDetail({
     setActivePlayerEntry(null);
     setCaptainModalTeam(null);
     loadTournamentAndTeams();
-    loadEligiblePlayers();
     loadTournamentMarketStatus();
-  }, [loadTournamentAndTeams, loadEligiblePlayers, loadTournamentMarketStatus]);
+  }, [loadTournamentAndTeams, loadTournamentMarketStatus]);
+
+  useEffect(() => {
+    loadEligiblePlayers();
+  }, [loadEligiblePlayers]);
 
   // Keep standings, match statuses, and automatic knockout bracket fresh after a match finishes
   useEffect(() => {
@@ -766,6 +795,15 @@ function OrganizerTournamentDetail({
     if (updated) setTournament(updated);
   }
 
+  async function refreshLogoAvailability() {
+    try {
+      const data = await getTeamLogoAvailability(tournamentId);
+      setTakenLogos(data?.takenLogos || []);
+    } catch {
+      // Non-fatal fallback; server still enforces uniqueness transactionally
+    }
+  }
+
   async function reloadTeamsFromApi() {
     setTeamsError('');
     setLoadingTeams(true);
@@ -777,6 +815,7 @@ function OrganizerTournamentDetail({
         tournamentId,
         list.map((t) => t.id)
       );
+      await refreshLogoAvailability();
     } catch (err) {
       setTeamsError(err.message || 'Failed to load tournament teams.');
     } finally {
@@ -945,10 +984,12 @@ function OrganizerTournamentDetail({
         reloadTeamsFromApi(),
         reloadPlayersFromApi(),
         loadEligiblePlayers(),
+        refreshLogoAvailability(),
       ]);
     } catch (err) {
       setTeamFormError(err.message);
       toast.error(err.message || 'Failed to create team.');
+      await refreshLogoAvailability();
     } finally {
       setCreatingTeam(false);
     }
@@ -1375,6 +1416,111 @@ function OrganizerTournamentDetail({
     }
   }
 
+  async function handleSaveEditTeam(teamId, payload) {
+    if (savingTeamEdit) return;
+    setEditTeamError('');
+    setSavingTeamEdit(true);
+    try {
+      const data = await updateTournamentTeam(tournamentId, teamId, payload);
+      if (data?.team) {
+        upsertTeamRecord(data.team);
+      }
+      setEditTeamModalTeam(null);
+      toast.success(data?.message || 'Team updated successfully.');
+      await Promise.all([
+        reloadTeamsFromApi(),
+        reloadPlayersFromApi(),
+        reloadMatchesFromApi(),
+        reloadGroupsFromApi(),
+        refreshLogoAvailability(),
+      ]);
+    } catch (err) {
+      const msg = err.message || 'Failed to update team.';
+      setEditTeamError(msg);
+      toast.error(msg);
+      await refreshLogoAvailability();
+    } finally {
+      setSavingTeamEdit(false);
+    }
+  }
+
+  function openDeleteTeamModal(team) {
+    if (!team) return;
+    setEditTeamModalTeam(null);
+    setEditTeamError('');
+    setDeleteTeamError('');
+    setDeleteTeamTarget(team);
+  }
+
+  async function handleConfirmDeleteTeam(confirmCascade = false) {
+    if (!deleteTeamTarget || deletingTeam) return;
+    const targetId = deleteTeamTarget.id;
+    setDeleteTeamError('');
+    setDeletingTeam(true);
+    try {
+      const data = await deleteTournamentTeam(tournamentId, targetId, {
+        confirmCascade,
+      });
+      setTeams((prev) => {
+        const next = prev.filter((t) => t.id !== targetId);
+        writeStoredTeamIds(
+          tournamentId,
+          next.map((t) => t.id)
+        );
+        return next;
+      });
+      setMatches((prev) => {
+        const next = prev.filter((m) => m.homeTeamId !== targetId && m.awayTeamId !== targetId);
+        writeStoredMatches(tournamentId, next);
+        return next;
+      });
+      setDeleteTeamTarget(null);
+      toast.success(data?.message || 'Team deleted successfully.');
+      await Promise.all([
+        refreshTournamentMetadata(),
+        loadTournamentAndTeams({ silent: true }),
+        loadEligiblePlayers(),
+      ]);
+    } catch (err) {
+      const msg = err.message || 'Failed to delete team.';
+      setDeleteTeamError(msg);
+      toast.error(msg);
+    } finally {
+      setDeletingTeam(false);
+    }
+  }
+
+  async function handleConfirmDeleteMatch(confirmCascade = false) {
+    if (!deleteMatchTarget || deletingMatch) return;
+    setDeleteMatchError('');
+    setDeletingMatch(true);
+    try {
+      const res = await deleteMatch(deleteMatchTarget.id, { confirmCascade });
+      const removedIds = new Set([
+        deleteMatchTarget.id,
+        ...(Array.isArray(res?.deletedDownstreamIds) ? res.deletedDownstreamIds : []),
+      ]);
+      setMatches((prev) => {
+        const next = prev.filter((m) => !removedIds.has(m.id));
+        writeStoredMatches(tournamentId, next);
+        return next;
+      });
+      setDeleteMatchTarget(null);
+      toast.success(res?.message || 'Match deleted successfully.');
+      await Promise.all([
+        reloadMatchesFromApi(),
+        refreshTournamentMetadata(),
+        loadStatistics(),
+      ]);
+    } catch (err) {
+      const msg = err.message || 'Failed to delete match.';
+      setDeleteMatchError(msg);
+      toast.error(msg);
+    } finally {
+      setDeletingMatch(false);
+    }
+  }
+
   const resolveGroupName = useCallback(
     (groupId) => {
       if (!groupId) return null;
@@ -1395,13 +1541,7 @@ function OrganizerTournamentDetail({
 
   const theme = useMemo(() => getTournamentTheme(tournament), [tournament]);
 
-  const canManageMatches = Boolean(
-    tournament &&
-    (user.role === ROLES.SUPER_USER ||
-      (user.role === ROLES.BDS &&
-        tournament.bdsId === user.id &&
-        tournament.campus === user.campus))
-  );
+  const canManageMatches = canManageTournamentForUser(user, tournament);
 
   const knockoutState = useMemo(() => {
     if (!tournament || tournament.format !== 'GROUPS') return null;
@@ -1548,7 +1688,7 @@ function OrganizerTournamentDetail({
       });
     }
 
-    if (isOrganizer || captainTeam) {
+    if (canManageMatches || captainTeam) {
       list.push({
         id: 'management',
         label: 'Management',
@@ -1563,7 +1703,7 @@ function OrganizerTournamentDetail({
     loadedPlayersCount,
     matches,
     knockoutState,
-    isOrganizer,
+    canManageMatches,
     captainTeam,
   ]);
 
@@ -1614,10 +1754,7 @@ function OrganizerTournamentDetail({
     );
   }
 
-  const isTournamentOwner =
-    isOrganizer &&
-    tournament.bdsId === user.id &&
-    tournament.campus === user.campus;
+  const isTournamentOwner = canManageMatches;
 
   return (
     <div className="flex w-full min-w-0 flex-1 flex-col">
@@ -1640,7 +1777,7 @@ function OrganizerTournamentDetail({
         loadedTeamsCount={teams.length}
         loadedPlayersCount={loadedPlayersCount}
         captainTeam={captainTeam}
-        isOrganizer={isOrganizer}
+        isOrganizer={canManageMatches}
         canManageLifecycle={canManageMatches}
         updatingStatus={updatingStatus}
         onTransitionStatus={handleTransitionTournamentStatus}
@@ -1703,7 +1840,7 @@ function OrganizerTournamentDetail({
             loadingMatches={loadingMatches}
             matchesError={matchesError}
             onRetryMatches={reloadMatchesFromApi}
-            isOrganizer={isOrganizer}
+            isOrganizer={canManageMatches}
             canManageLifecycle={canManageMatches}
             updatingStatus={updatingStatus}
             onTransitionStatus={handleTransitionTournamentStatus}
@@ -1733,6 +1870,7 @@ function OrganizerTournamentDetail({
             setTeamName={setTeamName}
             teamLogoUrl={teamLogoUrl}
             setTeamLogoUrl={setTeamLogoUrl}
+            takenLogos={takenLogos}
             initialCaptainId={initialCaptainId}
             setInitialCaptainId={setInitialCaptainId}
             eligiblePlayers={eligiblePlayers}
@@ -1758,6 +1896,12 @@ function OrganizerTournamentDetail({
               }, 80);
             }}
             onOpenAssignCaptainModal={(team) => setCaptainModalTeam(team)}
+            onOpenEditTeamModal={(team) => {
+              setEditTeamError('');
+              setEditTeamModalTeam(team);
+              refreshLogoAvailability();
+            }}
+            onRequestDeleteTeam={openDeleteTeamModal}
             onRequestRemoveTeamFromGroup={openRemoveFromGroupModal}
             onManageOwnCaptainTeam={() => {
               selectTab('management');
@@ -1819,9 +1963,9 @@ function OrganizerTournamentDetail({
             onRetryMatches={reloadMatchesFromApi}
             loadingGroups={loadingGroups}
             myTeamId={captainTeam?.id || ''}
-            isOrganizer={isOrganizer}
+            isOrganizer={canManageMatches}
             syncingKnockoutFixtures={syncingKnockoutFixtures}
-            onGoToManagement={isOrganizer ? () => selectTab('management') : undefined}
+            onGoToManagement={canManageMatches ? () => selectTab('management') : undefined}
             onGoToGroups={() => selectTab('groups')}
           />
         )}
@@ -1853,7 +1997,7 @@ function OrganizerTournamentDetail({
             onRemoveMember={handleRemoveMember}
             onAddMember={handleAddMember}
             onOpenPlayer={setActivePlayerEntry}
-            onGoToManagement={() => selectTab('management')}
+            onGoToManagement={canManageMatches ? () => selectTab('management') : undefined}
             eligiblePlayers={eligiblePlayers}
             loadingEligiblePlayers={loadingEligiblePlayers}
             eligiblePlayersError={eligiblePlayersError}
@@ -1908,6 +2052,10 @@ function OrganizerTournamentDetail({
             generateSuccess={generateFixturesSuccess}
             onGenerateFixtures={handleGenerateFixtures}
             onSaveMatchSchedule={handleSaveMatchSchedule}
+            onRequestDeleteMatch={(m) => {
+              setDeleteMatchError('');
+              setDeleteMatchTarget(m);
+            }}
           />
         )}
 
@@ -1938,6 +2086,7 @@ function OrganizerTournamentDetail({
             setTeamName={setTeamName}
             teamLogoUrl={teamLogoUrl}
             setTeamLogoUrl={setTeamLogoUrl}
+            takenLogos={takenLogos}
             initialCaptainId={initialCaptainId}
             setInitialCaptainId={setInitialCaptainId}
             eligiblePlayers={eligiblePlayers}
@@ -1965,6 +2114,12 @@ function OrganizerTournamentDetail({
             assignGroupSuccess={assignGroupSuccess}
             onAssignTeamToGroup={handleAssignTeamToGroup}
             onRequestRemoveTeamFromGroup={openRemoveFromGroupModal}
+            onOpenEditTeamModal={(team) => {
+              setEditTeamError('');
+              setEditTeamModalTeam(team);
+              refreshLogoAvailability();
+            }}
+            onRequestDeleteTeam={openDeleteTeamModal}
             captainTeamId={captainTeamId}
             setCaptainTeamId={setCaptainTeamId}
             captainCandidateId={captainCandidateId}
@@ -1999,6 +2154,10 @@ function OrganizerTournamentDetail({
             matchError={matchError}
             matchSuccess={matchSuccess}
             onCreateMatch={handleCreateMatch}
+            onRequestDeleteMatch={(m) => {
+              setDeleteMatchError('');
+              setDeleteMatchTarget(m);
+            }}
             onOpenPlayer={setActivePlayerEntry}
             playerStatsById={playerStatsById}
             playerCardThemesById={playerCardThemesById}
@@ -2031,6 +2190,53 @@ function OrganizerTournamentDetail({
         allTeams={teams}
         onClose={() => setCaptainModalTeam(null)}
         onAssigned={handleModalCaptainAssigned}
+      />
+
+      <EditTeamModal
+        open={Boolean(editTeamModalTeam)}
+        team={editTeamModalTeam}
+        takenLogos={takenLogos}
+        canDelete={canManageMatches}
+        saving={savingTeamEdit}
+        deleting={deletingTeam}
+        error={editTeamError}
+        onSave={handleSaveEditTeam}
+        onDelete={(team) => openDeleteTeamModal(team)}
+        onClose={() => {
+          if (!savingTeamEdit && !deletingTeam) {
+            setEditTeamError('');
+            setEditTeamModalTeam(null);
+          }
+        }}
+      />
+
+      <ConfirmDeleteTeamModal
+        open={Boolean(deleteTeamTarget)}
+        tournament={tournament}
+        team={deleteTeamTarget}
+        deleting={deletingTeam}
+        error={deleteTeamError}
+        onConfirm={handleConfirmDeleteTeam}
+        onCancel={() => {
+          if (!deletingTeam) {
+            setDeleteTeamError('');
+            setDeleteTeamTarget(null);
+          }
+        }}
+      />
+
+      <ConfirmDeleteMatchModal
+        open={Boolean(deleteMatchTarget)}
+        match={deleteMatchTarget}
+        deleting={deletingMatch}
+        error={deleteMatchError}
+        onConfirm={handleConfirmDeleteMatch}
+        onCancel={() => {
+          if (!deletingMatch) {
+            setDeleteMatchError('');
+            setDeleteMatchTarget(null);
+          }
+        }}
       />
 
       <PlayerProfileModal

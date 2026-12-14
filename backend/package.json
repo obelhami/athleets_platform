@@ -15,7 +15,8 @@
   },
   "scripts": {
     "dev": "nodemon src/index.js",
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "test:security": "node --test tests/*.test.js"
   },
   "devDependencies": {
     "@prisma/prisma7": "^7.10.1",

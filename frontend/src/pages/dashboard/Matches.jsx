@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
+import { ConfirmDeleteMatchModal } from '../../components/tournament/ConfirmDeleteMatchModal';
 import { TeamCrest } from '../../components/tournament/TournamentVisuals';
-import { getMatches } from '../../services/auth';
+import { useToast } from '../../context/ToastContext';
+import { deleteMatch, getMatches } from '../../services/auth';
 import { formatMatchKickoff, getFinishedMatchWeightClasses } from '../../utils/matchSchedule';
 import { ROLES } from '../../utils/permissions';
 
@@ -30,12 +32,16 @@ const STATUS_BADGE_MAP = {
 
 export function Matches() {
   const { user } = useOutletContext();
+  const { toast } = useToast();
   const [matches, setMatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [tournamentFilter, setTournamentFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingMatch, setDeletingMatch] = useState(false);
+  const [deleteMatchError, setDeleteMatchError] = useState('');
 
   const loadMatches = useCallback(async () => {
     setLoading(true);
@@ -91,6 +97,29 @@ export function Matches() {
   }, [matches, statusFilter, tournamentFilter, searchQuery]);
 
   const canManageAny = user?.role === ROLES.SUPER_USER || user?.role === ROLES.BDS;
+
+  async function handleConfirmDeleteMatch(confirmCascade = false) {
+    if (!deleteTarget || deletingMatch) return;
+    setDeleteMatchError('');
+    setDeletingMatch(true);
+    try {
+      const res = await deleteMatch(deleteTarget.id, { confirmCascade });
+      const removedIds = new Set([
+        deleteTarget.id,
+        ...(Array.isArray(res?.deletedDownstreamIds) ? res.deletedDownstreamIds : []),
+      ]);
+      setMatches((prev) => prev.filter((m) => !removedIds.has(m.id)));
+      setDeleteTarget(null);
+      toast.success(res?.message || 'Match deleted successfully.');
+      await loadMatches();
+    } catch (err) {
+      const msg = err.message || 'Failed to delete match.';
+      setDeleteMatchError(msg);
+      toast.error(msg);
+    } finally {
+      setDeletingMatch(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -230,100 +259,101 @@ export function Matches() {
               getFinishedMatchWeightClasses(match);
 
             return (
-              <Link
+              <article
                 key={match.id}
-                to={`/dashboard/matches/${match.id}`}
                 className={`group flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border bg-white p-4 transition hover:border-[#94B4C1] hover:shadow-sm sm:p-5 ${
                   match.status === 'LIVE'
                     ? 'border-emerald-400 ring-2 ring-emerald-200/70'
                     : 'border-slate-200/80'
                 }`}
               >
-                {/* Clean Meta Row */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-semibold text-[#213448]">
-                      {match.tournament?.name || 'Tournament'}
-                      {match.group?.name ? ` · ${match.group.name}` : ''}
-                    </p>
-                    <p className="text-[11px] text-[#547792]">
-                      {(match.stage || 'MATCH').replace(/_/g, ' ')} · Round {match.roundNumber}
-                      {match.legNumber ? ` · Leg ${match.legNumber}` : ''}
-                    </p>
-                  </div>
-
-                  <span
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${statusMeta.classes}`}
-                  >
-                    {match.status === 'LIVE' && (
-                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-600" />
-                    )}
-                    {statusMeta.label}
-                  </span>
-                </div>
-
-                {/* Teams & Scoreboard */}
-                <div className="py-4">
-                  {/* Mobile (<sm): stacked rows */}
-                  <div className="space-y-2 sm:hidden">
-                    <div className="flex items-center justify-between gap-2.5 rounded-xl bg-[#F7F9FB] px-3 py-2">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <TeamCrest team={match.homeTeam} size="sm" />
-                        <p className={`line-clamp-2 break-words text-sm text-[#213448] ${homeNameClass}`}>
-                          {match.homeTeam?.name || 'Home'}
-                        </p>
-                      </div>
-                      <span
-                        className={`shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-sm text-[#EAE0CF] tabular-nums ${homeScoreClass}`}
-                      >
-                        {match.homeScore ?? 0}
-                      </span>
+                <Link to={`/dashboard/matches/${match.id}`} className="block focus:outline-none">
+                  {/* Clean Meta Row */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-[#213448]">
+                        {match.tournament?.name || 'Tournament'}
+                        {match.group?.name ? ` · ${match.group.name}` : ''}
+                      </p>
+                      <p className="text-[11px] text-[#547792]">
+                        {(match.stage || 'MATCH').replace(/_/g, ' ')} · Round {match.roundNumber}
+                        {match.legNumber ? ` · Leg ${match.legNumber}` : ''}
+                      </p>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2.5 rounded-xl bg-[#F7F9FB] px-3 py-2">
-                      <div className="flex min-w-0 items-center gap-2.5">
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${statusMeta.classes}`}
+                    >
+                      {match.status === 'LIVE' && (
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-600" />
+                      )}
+                      {statusMeta.label}
+                    </span>
+                  </div>
+
+                  {/* Teams & Scoreboard */}
+                  <div className="py-4">
+                    {/* Mobile (<sm): stacked rows */}
+                    <div className="space-y-2 sm:hidden">
+                      <div className="flex items-center justify-between gap-2.5 rounded-xl bg-[#F7F9FB] px-3 py-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <TeamCrest team={match.homeTeam} size="sm" />
+                          <p className={`line-clamp-2 break-words text-sm text-[#213448] ${homeNameClass}`}>
+                            {match.homeTeam?.name || 'Home'}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-sm text-[#EAE0CF] tabular-nums ${homeScoreClass}`}
+                        >
+                          {match.homeScore ?? 0}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2.5 rounded-xl bg-[#F7F9FB] px-3 py-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <TeamCrest team={match.awayTeam} size="sm" />
+                          <p className={`line-clamp-2 break-words text-sm text-[#213448] ${awayNameClass}`}>
+                            {match.awayTeam?.name || 'Away'}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-sm text-[#EAE0CF] tabular-nums ${awayScoreClass}`}
+                        >
+                          {match.awayScore ?? 0}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Tablet & Desktop (sm+): clean 3-column scoreboard */}
+                    <div className="hidden items-center gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+                      <div className="flex min-w-0 items-center justify-end gap-2.5 text-right">
+                        <p
+                          className={`line-clamp-2 break-words text-sm leading-snug text-[#213448] ${homeNameClass}`}
+                        >
+                          {match.homeTeam?.name || 'Home'}
+                        </p>
+                        <TeamCrest team={match.homeTeam} size="sm" />
+                      </div>
+
+                      <div className="shrink-0 justify-self-center rounded-xl bg-[#213448] px-3.5 py-1.5 text-center">
+                        <span className="inline-flex items-center gap-1 text-sm tracking-wider text-[#EAE0CF] tabular-nums">
+                          <span className={homeScoreClass}>{match.homeScore ?? 0}</span>
+                          <span className="font-normal opacity-80">–</span>
+                          <span className={awayScoreClass}>{match.awayScore ?? 0}</span>
+                        </span>
+                      </div>
+
+                      <div className="flex min-w-0 items-center justify-start gap-2.5 text-left">
                         <TeamCrest team={match.awayTeam} size="sm" />
-                        <p className={`line-clamp-2 break-words text-sm text-[#213448] ${awayNameClass}`}>
+                        <p
+                          className={`line-clamp-2 break-words text-sm leading-snug text-[#213448] ${awayNameClass}`}
+                        >
                           {match.awayTeam?.name || 'Away'}
                         </p>
                       </div>
-                      <span
-                        className={`shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-sm text-[#EAE0CF] tabular-nums ${awayScoreClass}`}
-                      >
-                        {match.awayScore ?? 0}
-                      </span>
                     </div>
                   </div>
-
-                  {/* Tablet & Desktop (sm+): clean 3-column scoreboard */}
-                  <div className="hidden items-center gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-                    <div className="flex min-w-0 items-center justify-end gap-2.5 text-right">
-                      <p
-                        className={`line-clamp-2 break-words text-sm leading-snug text-[#213448] ${homeNameClass}`}
-                      >
-                        {match.homeTeam?.name || 'Home'}
-                      </p>
-                      <TeamCrest team={match.homeTeam} size="sm" />
-                    </div>
-
-                    <div className="shrink-0 justify-self-center rounded-xl bg-[#213448] px-3.5 py-1.5 text-center">
-                      <span className="inline-flex items-center gap-1 text-sm tracking-wider text-[#EAE0CF] tabular-nums">
-                        <span className={homeScoreClass}>{match.homeScore ?? 0}</span>
-                        <span className="font-normal opacity-80">–</span>
-                        <span className={awayScoreClass}>{match.awayScore ?? 0}</span>
-                      </span>
-                    </div>
-
-                    <div className="flex min-w-0 items-center justify-start gap-2.5 text-left">
-                      <TeamCrest team={match.awayTeam} size="sm" />
-                      <p
-                        className={`line-clamp-2 break-words text-sm leading-snug text-[#213448] ${awayNameClass}`}
-                      >
-                        {match.awayTeam?.name || 'Away'}
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                </Link>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
                   <span className="text-[#547792]">
@@ -331,17 +361,50 @@ export function Matches() {
                     {eventCount > 0 ? ` · ${eventCount} event${eventCount === 1 ? '' : 's'}` : ''}
                   </span>
 
-                  <span className="font-semibold text-[#213448] transition-transform group-hover:translate-x-0.5">
-                    {match.canManage && match.status !== 'FINISHED'
-                      ? 'Manage match →'
-                      : 'Open match →'}
-                  </span>
+                  <div className="flex items-center gap-2.5">
+                    <Link
+                      to={`/dashboard/matches/${match.id}`}
+                      className="font-semibold text-[#213448] transition-transform group-hover:translate-x-0.5"
+                    >
+                      {match.canManage && match.status !== 'FINISHED'
+                        ? 'Manage match →'
+                        : 'Open match →'}
+                    </Link>
+
+                    {canManageAny && match.canManage && (
+                      <button
+                        type="button"
+                        data-testid={`matches-page-delete-${match.id}`}
+                        onClick={() => {
+                          setDeleteMatchError('');
+                          setDeleteTarget(match);
+                        }}
+                        className="cursor-pointer rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-700 transition hover:border-red-300 hover:bg-red-100"
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </Link>
+              </article>
             );
           })}
         </div>
       )}
+
+      <ConfirmDeleteMatchModal
+        open={Boolean(deleteTarget)}
+        match={deleteTarget}
+        deleting={deletingMatch}
+        error={deleteMatchError}
+        onConfirm={handleConfirmDeleteMatch}
+        onCancel={() => {
+          if (!deletingMatch) {
+            setDeleteMatchError('');
+            setDeleteTarget(null);
+          }
+        }}
+      />
     </div>
   );
 }
