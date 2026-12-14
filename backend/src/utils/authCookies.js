@@ -31,7 +31,7 @@ function isSecureCookie(req) {
 function baseCookieOptions(path = '/', req = null) {
 	return {
 		httpOnly: true,
-		sameSite: 'lax',
+		sameSite: 'none',
 		secure: isSecureCookie(req),
 		path,
 	};
