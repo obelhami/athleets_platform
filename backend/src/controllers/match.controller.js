@@ -1474,6 +1474,481 @@ export async function finishMatch(req, res) {
   }
 }
 
+const KNOCKOUT_NEXT_STAGE = {
+  ROUND_OF_16: 'QUARTER_FINAL',
+  QUARTER_FINAL: 'SEMI_FINAL',
+  SEMI_FINAL: 'FINAL',
+};
+
+const KNOCKOUT_STAGE_LABELS = {
+  ROUND_OF_16: 'Round of 16',
+  QUARTER_FINAL: 'Quarter-finals',
+  SEMI_FINAL: 'Semi-finals',
+  PLAYOFF: 'Third-Place Match',
+  FINAL: 'Final',
+};
+
+const PROPAGATION_STAGE_SET = new Set(['ROUND_OF_16', 'QUARTER_FINAL', 'SEMI_FINAL']);
+
+class ResultValidationError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function validateGoalEventsPayload(rawGoalEvents, match) {
+  if (!Array.isArray(rawGoalEvents)) {
+    throw new ResultValidationError(400, 'goalEvents must be an array.');
+  }
+
+  const normalized = [];
+  const playerIdsToVerify = [];
+
+  for (let i = 0; i < rawGoalEvents.length; i += 1) {
+    const item = rawGoalEvents[i] || {};
+    const type = item.type;
+    if (!type || !GOAL_EVENT_TYPES.includes(type)) {
+      throw new ResultValidationError(
+        400,
+        `Goal event #${i + 1}: type must be one of ${GOAL_EVENT_TYPES.join(', ')}.`
+      );
+    }
+
+    const validTeamId = validateUuid(item.teamId);
+    if (!validTeamId || (validTeamId !== match.homeTeamId && validTeamId !== match.awayTeamId)) {
+      throw new ResultValidationError(
+        400,
+        `Goal event #${i + 1}: scoring team must be one of the two match clubs.`
+      );
+    }
+
+    const validPlayerId = validateUuid(item.playerId);
+    if (!validPlayerId) {
+      throw new ResultValidationError(400, `Goal event #${i + 1}: valid scorer playerId is required.`);
+    }
+
+    let validAssistId = null;
+    if (
+      item.assistPlayerId !== undefined &&
+      item.assistPlayerId !== null &&
+      String(item.assistPlayerId).trim() !== ''
+    ) {
+      if (!ASSIST_ALLOWED_TYPES.includes(type)) {
+        throw new ResultValidationError(
+          400,
+          `Goal event #${i + 1}: assists can only be recorded for GOAL or PENALTY_GOAL.`
+        );
+      }
+      validAssistId = validateUuid(String(item.assistPlayerId));
+      if (!validAssistId) {
+        throw new ResultValidationError(400, `Goal event #${i + 1}: invalid assistPlayerId.`);
+      }
+      if (validAssistId === validPlayerId) {
+        throw new ResultValidationError(
+          400,
+          `Goal event #${i + 1}: scorer and assister cannot be the same player.`
+        );
+      }
+    }
+
+    let resolvedMinute = null;
+    if (item.minute !== undefined && item.minute !== null && String(item.minute).trim() !== '') {
+      const parsedMin = Number(item.minute);
+      if (!Number.isInteger(parsedMin) || parsedMin < 0 || parsedMin > 150) {
+        throw new ResultValidationError(
+          400,
+          `Goal event #${i + 1}: match minute must be an integer between 0 and 150.`
+        );
+      }
+      resolvedMinute = parsedMin;
+    }
+
+    const validEventId = item.id && validateUuid(String(item.id)) ? String(item.id) : null;
+    playerIdsToVerify.push({ teamId: validTeamId, playerId: validPlayerId, index: i, role: 'scorer' });
+    if (validAssistId) {
+      playerIdsToVerify.push({ teamId: validTeamId, playerId: validAssistId, index: i, role: 'assister' });
+    }
+
+    normalized.push({
+      id: validEventId,
+      type,
+      teamId: validTeamId,
+      playerId: validPlayerId,
+      assistPlayerId: validAssistId,
+      minute: resolvedMinute,
+    });
+  }
+
+  // Verify all scorers and assisters belong to their credited team in this tournament
+  if (playerIdsToVerify.length > 0) {
+    const uniquePlayerIds = [...new Set(playerIdsToVerify.map((p) => p.playerId))];
+    const memberships = await prisma.teamMember.findMany({
+      where: {
+        tournamentId: match.tournamentId,
+        teamId: { in: [match.homeTeamId, match.awayTeamId] },
+        userId: { in: uniquePlayerIds },
+      },
+      select: { teamId: true, userId: true },
+    });
+    const memberSet = new Set(memberships.map((m) => `${m.teamId}:${m.userId}`));
+
+    for (const check of playerIdsToVerify) {
+      if (!memberSet.has(`${check.teamId}:${check.playerId}`)) {
+        throw new ResultValidationError(
+          400,
+          `Goal event #${check.index + 1}: ${check.role} must be an active member of the credited team.`
+        );
+      }
+    }
+  }
+
+  return normalized;
+}
+
+async function applyKnockoutPropagation(tx, editedMatch, { oldWinnerId, newWinnerId }) {
+  if (!PROPAGATION_STAGE_SET.has(editedMatch.stage) || oldWinnerId === newWinnerId) {
+    return {
+      updatedDownstreamMatches: [],
+      blockedDownstreamMatches: [],
+      propagationWarning: null,
+    };
+  }
+
+  const allKnockoutMatches = await tx.match.findMany({
+    where: {
+      tournamentId: editedMatch.tournamentId,
+      stage: { in: ['ROUND_OF_16', 'QUARTER_FINAL', 'SEMI_FINAL', 'PLAYOFF', 'FINAL'] },
+    },
+    include: MATCH_INCLUDE,
+    orderBy: [{ roundNumber: 'asc' }, { createdAt: 'asc' }],
+  });
+
+  const oldLoserId = oldWinnerId
+    ? oldWinnerId === editedMatch.homeTeamId
+      ? editedMatch.awayTeamId
+      : editedMatch.homeTeamId
+    : null;
+  const newLoserId = newWinnerId
+    ? newWinnerId === editedMatch.homeTeamId
+      ? editedMatch.awayTeamId
+      : editedMatch.homeTeamId
+    : null;
+
+  const queue = [];
+  if (oldWinnerId && KNOCKOUT_NEXT_STAGE[editedMatch.stage]) {
+    queue.push({
+      targetStage: KNOCKOUT_NEXT_STAGE[editedMatch.stage],
+      oldTeamId: oldWinnerId,
+      newTeamId: newWinnerId,
+    });
+  }
+  if (editedMatch.stage === 'SEMI_FINAL' && oldLoserId) {
+    queue.push({
+      targetStage: 'PLAYOFF',
+      oldTeamId: oldLoserId,
+      newTeamId: newLoserId,
+    });
+  }
+
+  const plannedUpdates = [];
+  const blockedMatches = [];
+  const seenBlockedIds = new Set();
+  const seenUpdateIds = new Set();
+
+  while (queue.length > 0) {
+    const edge = queue.shift();
+    const candidates = allKnockoutMatches.filter(
+      (m) =>
+        m.stage === edge.targetStage &&
+        (m.homeTeamId === edge.oldTeamId || m.awayTeamId === edge.oldTeamId)
+    );
+
+    for (const candidate of candidates) {
+      if (candidate.status === 'LIVE' || candidate.status === 'FINISHED') {
+        if (!seenBlockedIds.has(candidate.id)) {
+          seenBlockedIds.add(candidate.id);
+          blockedMatches.push(candidate);
+        }
+        continue;
+      }
+
+      if (candidate.status !== 'SCHEDULED') {
+        continue;
+      }
+
+      if (!edge.newTeamId) {
+        throw new ResultValidationError(
+          400,
+          `Cannot set a knockout draw because downstream fixture (${KNOCKOUT_STAGE_LABELS[candidate.stage] || candidate.stage}) already references the advancing team.`
+        );
+      }
+
+      const slotField = candidate.homeTeamId === edge.oldTeamId ? 'homeTeamId' : 'awayTeamId';
+      const otherTeamId = slotField === 'homeTeamId' ? candidate.awayTeamId : candidate.homeTeamId;
+      if (edge.newTeamId === otherTeamId) {
+        throw new ResultValidationError(
+          409,
+          `Cannot assign the same club twice in downstream fixture (${KNOCKOUT_STAGE_LABELS[candidate.stage] || candidate.stage}).`
+        );
+      }
+
+      if (!seenUpdateIds.has(candidate.id)) {
+        seenUpdateIds.add(candidate.id);
+        plannedUpdates.push({
+          match: candidate,
+          slotField,
+          oldTeamId: edge.oldTeamId,
+          newTeamId: edge.newTeamId,
+        });
+
+        const nextHop = candidate.stage !== 'PLAYOFF' ? KNOCKOUT_NEXT_STAGE[candidate.stage] : null;
+        if (nextHop) {
+          queue.push({
+            targetStage: nextHop,
+            oldTeamId: edge.oldTeamId,
+            newTeamId: edge.newTeamId,
+          });
+        }
+      }
+    }
+  }
+
+  // Stop automatic propagation cleanly if any affected downstream match is LIVE or FINISHED
+  if (blockedMatches.length > 0) {
+    const formattedBlocked = blockedMatches.map((m) => ({
+      id: m.id,
+      stage: m.stage,
+      stageLabel: KNOCKOUT_STAGE_LABELS[m.stage] || m.stage,
+      status: m.status,
+      homeTeam: m.homeTeam,
+      awayTeam: m.awayTeam,
+    }));
+    const descList = formattedBlocked
+      .map(
+        (m) =>
+          `${m.stageLabel} (${m.homeTeam?.name || 'Home'} vs ${m.awayTeam?.name || 'Away'} · ${m.status})`
+      )
+      .join(', ');
+    return {
+      updatedDownstreamMatches: [],
+      blockedDownstreamMatches: formattedBlocked,
+      propagationWarning: `Match result updated, but automatic bracket propagation stopped because downstream fixture(s) are already active or completed and require administrative review: ${descList}.`,
+    };
+  }
+
+  const updatedDownstreamMatches = [];
+  for (const plan of plannedUpdates) {
+    const saved = await tx.match.update({
+      where: { id: plan.match.id },
+      data: { [plan.slotField]: plan.newTeamId },
+      include: MATCH_INCLUDE,
+    });
+    updatedDownstreamMatches.push({
+      id: saved.id,
+      stage: saved.stage,
+      stageLabel: KNOCKOUT_STAGE_LABELS[saved.stage] || saved.stage,
+      status: saved.status,
+      homeTeam: saved.homeTeam,
+      awayTeam: saved.awayTeam,
+    });
+  }
+
+  return {
+    updatedDownstreamMatches,
+    blockedDownstreamMatches: [],
+    propagationWarning: null,
+  };
+}
+
+/**
+ * PATCH /api/matches/:matchId/result
+ * Allows SUPER_USER or the tournament's owning campus BDS to update homeScore, awayScore,
+ * and optional goal events (GOAL, PENALTY_GOAL, OWN_GOAL) on a FINISHED match while keeping
+ * status FINISHED, preserving all YELLOW_CARD and RED_CARD events, and propagating
+ * knockout qualification changes transactionally across unstarted downstream fixtures.
+ */
+export async function updateFinishedMatchResult(req, res) {
+  try {
+    const matchId = validateUuid(req.params.matchId);
+    if (!matchId) {
+      return res.status(400).json({ message: 'Invalid match ID.' });
+    }
+
+    const {
+      homeScore: rawHomeScore,
+      awayScore: rawAwayScore,
+      goalEvents: rawGoalEvents,
+    } = req.body || {};
+
+    if (
+      rawHomeScore === undefined ||
+      rawHomeScore === null ||
+      rawHomeScore === '' ||
+      rawAwayScore === undefined ||
+      rawAwayScore === null ||
+      rawAwayScore === ''
+    ) {
+      return res.status(400).json({
+        message: 'Both homeScore and awayScore are required integers.',
+      });
+    }
+
+    const homeScore = Number(rawHomeScore);
+    const awayScore = Number(rawAwayScore);
+    if (
+      !Number.isInteger(homeScore) ||
+      homeScore < 0 ||
+      homeScore > 99 ||
+      !Number.isInteger(awayScore) ||
+      awayScore < 0 ||
+      awayScore > 99
+    ) {
+      return res.status(400).json({
+        message: 'Scores must be valid non-negative integers between 0 and 99.',
+      });
+    }
+
+    const match = await prisma.match.findUnique({
+      where: { id: matchId },
+      include: {
+        tournament: {
+          select: {
+            id: true,
+            campus: true,
+            bdsId: true,
+            format: true,
+            status: true,
+          },
+        },
+      },
+    });
+
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found.' });
+    }
+
+    if (!canManageTournamentMatches(req.user, match.tournament)) {
+      return res.status(403).json({
+        message: 'You are not authorized to edit the result of this match.',
+      });
+    }
+
+    if (match.status !== 'FINISHED') {
+      return res.status(400).json({
+        message: 'Only FINISHED matches can have their final result edited directly.',
+      });
+    }
+
+    let normalizedGoalEvents = null;
+    if (rawGoalEvents !== undefined) {
+      normalizedGoalEvents = await validateGoalEventsPayload(rawGoalEvents, match);
+      const { homeScore: eventHome, awayScore: eventAway } = recalculateScoreFromEvents(
+        match.homeTeamId,
+        match.awayTeamId,
+        normalizedGoalEvents
+      );
+      if (homeScore < eventHome || awayScore < eventAway) {
+        return res.status(400).json({
+          message: `Final score (${homeScore}–${awayScore}) cannot be lower than recorded goal events (${eventHome}–${eventAway}).`,
+        });
+      }
+    }
+
+    const oldWinnerId =
+      match.winnerTeamId ||
+      (match.homeScore > match.awayScore
+        ? match.homeTeamId
+        : match.awayScore > match.homeScore
+          ? match.awayTeamId
+          : null);
+
+    let newWinnerId = null;
+    if (homeScore > awayScore) newWinnerId = match.homeTeamId;
+    else if (awayScore > homeScore) newWinnerId = match.awayTeamId;
+
+    const txResult = await prisma.$transaction(async (tx) => {
+      if (normalizedGoalEvents !== null) {
+        const existingGoals = await tx.matchEvent.findMany({
+          where: { matchId: match.id, type: { in: GOAL_EVENT_TYPES } },
+          select: { id: true },
+        });
+        const existingGoalIds = new Set(existingGoals.map((g) => g.id));
+        const keptGoalIds = new Set(
+          normalizedGoalEvents.map((g) => g.id).filter((id) => id && existingGoalIds.has(id))
+        );
+
+        const toDeleteIds = [...existingGoalIds].filter((id) => !keptGoalIds.has(id));
+        if (toDeleteIds.length > 0) {
+          await tx.matchEvent.deleteMany({
+            where: { id: { in: toDeleteIds }, matchId: match.id },
+          });
+        }
+
+        for (const item of normalizedGoalEvents) {
+          if (item.id && existingGoalIds.has(item.id)) {
+            await tx.matchEvent.update({
+              where: { id: item.id },
+              data: {
+                type: item.type,
+                teamId: item.teamId,
+                playerId: item.playerId,
+                assistPlayerId: item.assistPlayerId,
+                minute: item.minute,
+              },
+            });
+          } else {
+            await tx.matchEvent.create({
+              data: {
+                matchId: match.id,
+                type: item.type,
+                teamId: item.teamId,
+                playerId: item.playerId,
+                assistPlayerId: item.assistPlayerId,
+                minute: item.minute,
+              },
+            });
+          }
+        }
+      }
+
+      const propagation = await applyKnockoutPropagation(tx, match, {
+        oldWinnerId,
+        newWinnerId,
+      });
+
+      const updatedMatch = await tx.match.update({
+        where: { id: match.id },
+        data: {
+          homeScore,
+          awayScore,
+          winnerTeamId: newWinnerId,
+        },
+        include: MATCH_DETAIL_INCLUDE,
+      });
+
+      return {
+        updatedMatch,
+        ...propagation,
+      };
+    });
+
+    return res.status(200).json({
+      message: txResult.propagationWarning || 'Finished match result updated.',
+      match: formatDetailedMatch(txResult.updatedMatch),
+      updatedDownstreamMatches: txResult.updatedDownstreamMatches,
+      blockedDownstreamMatches: txResult.blockedDownstreamMatches,
+      propagationWarning: txResult.propagationWarning,
+    });
+  } catch (error) {
+    if (error instanceof ResultValidationError) {
+      return res.status(error.status).json({ message: error.message });
+    }
+    console.error('UPDATE FINISHED RESULT ERROR:', error);
+    return res.status(500).json({ message: 'Failed to update finished match result.' });
+  }
+}
+
 function buildStandingsRows(teamList, finishedMatchList) {
   const rowsByTeamId = new Map();
   let order = 0;

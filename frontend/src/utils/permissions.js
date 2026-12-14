@@ -132,7 +132,7 @@ export function getDashboardNavItems(role) {
     {
       id: 'tournaments',
       label: 'Tournaments',
-      to: '/dashboard/tournaments',
+      to: '/tournaments',
       end: false,
       roles: [ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER],
     },

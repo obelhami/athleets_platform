@@ -35,8 +35,11 @@ import { PlayerTeamsSection } from './PlayerTeamsSection';
 import { PlayerMatchesSection } from './PlayerMatchesSection';
 import { PlayerMyTeamSection } from './PlayerMyTeamSection';
 import { PlayerStatsSection } from './PlayerStatsSection';
+import { PlayersTab } from '../PlayersTab';
+import { StandingsTab } from '../StandingsTab';
 import { KnockoutBracketTab } from '../KnockoutBracketTab';
 import { resolveTournamentKnockoutState } from '../../../utils/knockoutBracket';
+import { buildTournamentUrl } from '../../../utils/tournamentRoutes';
 import {
   MATCH_UPDATED_EVENT,
   MATCH_UPDATED_STORAGE_KEY,
@@ -94,12 +97,20 @@ function readStoredMatches(tournamentId) {
   }
 }
 
-export function PlayerTournamentView({ tournamentId, user }) {
+export function PlayerTournamentView({
+  tournamentId,
+  user,
+  tournamentSlug = '',
+  urlSection = '',
+  requestedTabId = 'overview',
+  isSectionSyntaxValid = true,
+  initialAllTournaments = [],
+}) {
   const navigate = useNavigate();
   const { toast } = useToast();
 
-  const [activeTab, setActiveTab] = useState('overview');
-  const [allTournaments, setAllTournaments] = useState([]);
+  const activeTab = isSectionSyntaxValid && requestedTabId ? requestedTabId : '__invalid__';
+  const [allTournaments, setAllTournaments] = useState(initialAllTournaments);
   const [tournament, setTournament] = useState(null);
   const [loadingTournament, setLoadingTournament] = useState(true);
   const [tournamentError, setTournamentError] = useState('');
@@ -273,7 +284,6 @@ export function PlayerTournamentView({ tournamentId, user }) {
   }, [tournamentId]);
 
   useEffect(() => {
-    setActiveTab('overview');
     setTeams([]);
     setTeamsError('');
     setGroups([]);
@@ -398,7 +408,7 @@ export function PlayerTournamentView({ tournamentId, user }) {
       await loadCompetitionData();
 
       if (action === 'ACCEPT') {
-        setActiveTab('my-team');
+        selectTab('my-team');
       }
     } catch (err) {
       const errMsg = err.message || 'Unable to respond to invitation.';
@@ -636,36 +646,58 @@ export function PlayerTournamentView({ tournamentId, user }) {
 
   const theme = useMemo(() => getTournamentTheme(tournament), [tournament]);
 
-  // PLAYER sections: Single League shows "League" tab (single league + leaderboard); Group-based shows "Groups"
   const tabs = useMemo(() => {
     if (!tournament) return [];
-    const list = [
-      { id: 'overview', label: 'Overview' },
-      {
+    const isGroupFormat = tournament.format === 'GROUPS';
+    const matchesBadge = tournament._count?.matches ?? matches.length;
+
+    const list = [{ id: 'overview', label: 'Overview' }];
+
+    if (isGroupFormat) {
+      list.push({
         id: 'groups',
-        label: tournament.format === 'LIGA' ? 'League' : 'Groups',
-        badge: tournament.format === 'GROUPS' && groups.length > 0 ? groups.length : null,
-      },
-      ...(tournament.format === 'GROUPS'
-        ? [
-            {
-              id: 'knockout',
-              label: 'Knockout',
-              badge: resolveTournamentKnockoutState(tournament, groups, teams, matches).tabBadge,
-            },
-          ]
-        : []),
-      {
+        label: 'Groups',
+        badge: groups.length > 0 ? groups.length : null,
+      });
+    } else {
+      list.push({
         id: 'teams',
         label: 'Teams',
         badge: tournament._count?.teams ?? teams.length,
-      },
-      {
-        id: 'matches',
-        label: 'Matches',
-        badge: tournament._count?.matches ?? matches.length,
-      },
-    ];
+      });
+    }
+
+    list.push({ id: 'standings', label: 'Standings' });
+
+    list.push({
+      id: 'matches',
+      label: 'Matches',
+      badge: matchesBadge > 0 ? matchesBadge : null,
+    });
+
+    list.push({ id: 'statistics', label: 'Statistics' });
+
+    if (isGroupFormat) {
+      list.push({
+        id: 'knockout',
+        label: 'Knockouts',
+        badge: resolveTournamentKnockoutState(tournament, groups, teams, matches).tabBadge,
+      });
+    }
+
+    list.push({
+      id: 'players',
+      label: 'Players',
+      badge: players.length > 0 ? players.length : null,
+    });
+
+    if (isGroupFormat) {
+      list.push({
+        id: 'teams',
+        label: 'Teams',
+        badge: tournament._count?.teams ?? teams.length,
+      });
+    }
 
     if (myTeam) {
       list.push({
@@ -675,15 +707,23 @@ export function PlayerTournamentView({ tournamentId, user }) {
       });
     }
 
-    list.push({ id: 'statistics', label: 'Statistics' });
     return list;
-  }, [tournament, myTeam, groups, teams, matches]);
+  }, [tournament, myTeam, groups, teams, matches, players]);
 
-  useEffect(() => {
-    if (tabs.length > 0 && !tabs.some((tab) => tab.id === activeTab)) {
-      setActiveTab('overview');
-    }
-  }, [tabs, activeTab]);
+  const selectTab = useCallback(
+    (nextTabId) => {
+      const targetUrl = buildTournamentUrl(
+        tournamentSlug || tournament || tournamentId,
+        nextTabId,
+        allTournaments
+      );
+      navigate(targetUrl);
+    },
+    [navigate, tournamentSlug, tournament, tournamentId, allTournaments]
+  );
+
+  const isWaitingForRoleTabResolution = loadingTeams && activeTab === 'my-team';
+  const isAvailableSection = tabs.some((tab) => tab.id === activeTab);
 
   if (loadingTournament) {
     return (
@@ -707,7 +747,7 @@ export function PlayerTournamentView({ tournamentId, user }) {
             {tournamentError || 'Tournament not found or not available for your campus.'}
           </div>
           <Link
-            to="/dashboard/tournaments"
+            to="/tournaments"
             className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#213448] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#547792]"
           >
             &larr; Back to Dashboard
@@ -727,161 +767,89 @@ export function PlayerTournamentView({ tournamentId, user }) {
 
   return (
     <div className="flex w-full min-w-0 flex-1 flex-col">
-      {/* Full-Width Competition Hero */}
-      <section className="w-full bg-[#213448]">
-        <div className="relative w-full bg-[#213448] px-4 pb-6 pt-5 text-white sm:px-6 sm:pb-7 sm:pt-6 lg:px-10 xl:px-12">
-          <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${theme.heroAccentBar}`} />
+      {/* Full-Width Competition Header */}
+      <section className="w-full bg-[#213448] px-4 py-6 text-white sm:px-6 lg:px-10 xl:px-12">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 items-start gap-3.5 sm:items-center">
+            <CompetitionCrest themeId={theme.id} className="h-11 w-11 shrink-0 sm:h-12 sm:w-12" />
 
-          <div className="relative space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-xs font-medium text-[#94B4C1]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#EAE0CF]" />
-                {tournament.campus} Campus
-              </span>
-
+            <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                {myTeam && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('my-team')}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[#EAE0CF] px-3 py-1 text-[11px] font-extrabold text-[#213448] transition hover:bg-white"
-                  >
-                    {isCaptainOfMyTeam ? 'Captain' : 'My Club'} · {myTeam.name}
-                  </button>
-                )}
-
-                {allTournaments.length > 1 && (
-                  <TournamentSelect
-                    compact
-                    tournaments={allTournaments}
-                    value={tournament.id}
-                    onChange={(nextId) => {
-                      if (nextId && nextId !== tournament.id) {
-                        navigate(`/dashboard/tournaments/${nextId}`);
-                      }
-                    }}
-                  />
-                )}
-
-                <button
-                  type="button"
-                  onClick={loadCompetitionData}
-                  disabled={loadingTeams}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20 disabled:opacity-60"
+                <h2 className="break-words text-xl font-bold tracking-tight text-white sm:text-2xl">
+                  {tournament.name}
+                </h2>
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusInfo.classes}`}
                 >
-                  <svg
-                    className={`h-3.5 w-3.5 ${loadingTeams ? 'animate-spin' : ''}`}
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-                    />
-                  </svg>
-                  <span>{loadingTeams ? 'Syncing...' : 'Refresh'}</span>
-                </button>
+                  <span className={`h-1.5 w-1.5 rounded-full ${statusInfo.dot}`} />
+                  {statusInfo.label}
+                </span>
               </div>
+
+              <p className="text-xs text-[#94B4C1] sm:text-sm">
+                {[
+                  `${tournament.campus} Campus`,
+                  tournament.format === 'GROUPS'
+                    ? `${tournament.groupCount || '—'} Groups`
+                    : `Single League · ${tournament.leagueLegs} Leg${tournament.leagueLegs > 1 ? 's' : ''}`,
+                  `${dbTeamCount}/${tournament.teamCount} clubs`,
+                  `${tournament.minPlayersPerTeam}–${tournament.maxPlayersPerTeam} squad`,
+                  `${dbMatchCount} matches`,
+                  `Kickoff ${formatCompetitionDate(tournament.startDate)}`,
+                  seasonLabel,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
             </div>
+          </div>
 
-            {/* Hero Competition Identity */}
-            <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
-              <div className="flex min-w-0 items-start gap-3 sm:items-center sm:gap-4">
-                <div className="shrink-0 rounded-2xl border border-white/20 bg-[#213448]/70 p-1.5 shadow-xl sm:p-2">
-                  <CompetitionCrest themeId={theme.id} className="h-12 w-12 sm:h-20 sm:w-20" />
-                </div>
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+            {myTeam && (
+              <button
+                type="button"
+                onClick={() => selectTab('my-team')}
+                className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl bg-[#EAE0CF] px-3.5 py-1.5 text-xs font-semibold text-[#213448] transition hover:bg-white"
+              >
+                {isCaptainOfMyTeam ? 'Captain' : 'My Club'} · {myTeam.name}
+              </button>
+            )}
 
-                <div className="min-w-0 space-y-2">
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider sm:text-[11px] ${theme.badgeClasses}`}
-                    >
-                      {theme.competitionLabel}
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold sm:text-[11px] ${statusInfo.classes}`}
-                    >
-                      <span className={`h-1.5 w-1.5 rounded-full ${statusInfo.dot}`} />
-                      {statusInfo.label}
-                    </span>
-                    {seasonLabel && (
-                      <span className="inline-flex items-center rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-[#EAE0CF] sm:text-[11px]">
-                        {seasonLabel}
-                      </span>
-                    )}
-                  </div>
+            {allTournaments.length > 1 && (
+              <TournamentSelect
+                compact
+                tournaments={allTournaments}
+                value={tournament.id}
+                onChange={(nextId) => {
+                  if (nextId && nextId !== tournament.id) {
+                    const nextTournament = allTournaments.find((item) => item.id === nextId);
+                    navigate(buildTournamentUrl(nextTournament || nextId, '', allTournaments));
+                  }
+                }}
+              />
+            )}
 
-                  <h2 className="break-words text-xl font-extrabold tracking-tight text-white sm:text-3xl lg:text-4xl">
-                    {tournament.name}
-                  </h2>
-
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#94B4C1] sm:gap-x-3 sm:text-sm">
-                    <span className="font-bold text-[#EAE0CF]">{tournament.campus} Campus</span>
-                    <span aria-hidden="true">&bull;</span>
-                    <span>{theme.subtitle}</span>
-                    <span aria-hidden="true">&bull;</span>
-                    <span>Kickoff {formatCompetitionDate(tournament.startDate)}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Broadcast KPI Strip (Real API Counts Only) */}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-2.5 xl:shrink-0 xl:grid-cols-2 2xl:grid-cols-4">
-                <div className="rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 backdrop-blur-xs">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#94B4C1]">
-                    Clubs
-                  </p>
-                  <p className="mt-0.5 text-lg font-extrabold text-white">
-                    {dbTeamCount}
-                    <span className="text-xs font-medium text-[#94B4C1]">
-                      {' '}
-                      / {tournament.teamCount}
-                    </span>
-                  </p>
-                  <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-white/15">
-                    <div
-                      className={`h-full rounded-full ${theme.progressFill}`}
-                      style={{ width: `${fillPct}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 backdrop-blur-xs">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#94B4C1]">
-                    Matches
-                  </p>
-                  <p className="mt-0.5 text-lg font-extrabold text-white">{dbMatchCount}</p>
-                  <p className="mt-0.5 text-[10px] text-[#94B4C1]">Scheduled</p>
-                </div>
-
-                <div className="rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 backdrop-blur-xs">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#94B4C1]">
-                    Squad Size
-                  </p>
-                  <p className="mt-0.5 text-lg font-extrabold text-white">
-                    {tournament.minPlayersPerTeam}–{tournament.maxPlayersPerTeam}
-                  </p>
-                  <p className="mt-0.5 text-[10px] text-[#94B4C1]">Players / club</p>
-                </div>
-
-                <div className="rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 backdrop-blur-xs">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#94B4C1]">
-                    Format
-                  </p>
-                  <p className="mt-0.5 text-lg font-extrabold text-[#EAE0CF]">
-                    {tournament.format === 'LIGA' ? 'LEAGUE' : tournament.format}
-                  </p>
-                  <p className="mt-0.5 text-[10px] text-[#94B4C1]">
-                    {tournament.format === 'GROUPS'
-                      ? `${tournament.groupCount || '—'} Groups`
-                      : `Single League · ${tournament.leagueLegs} Leg${tournament.leagueLegs > 1 ? 's' : ''}`}
-                  </p>
-                </div>
-              </div>
-            </div>
+            <button
+              type="button"
+              onClick={loadCompetitionData}
+              disabled={loadingTeams}
+              className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/15 disabled:opacity-60"
+            >
+              <svg
+                className={`h-3.5 w-3.5 ${loadingTeams ? 'animate-spin' : ''}`}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                />
+              </svg>
+              <span>{loadingTeams ? 'Syncing...' : 'Refresh'}</span>
+            </button>
           </div>
         </div>
       </section>
@@ -889,51 +857,100 @@ export function PlayerTournamentView({ tournamentId, user }) {
       {/* Sticky Full-Width Navigation Bar */}
       <nav
         aria-label="Player tournament sections"
-        className="sticky top-14 z-20 w-full border-b border-slate-200/80 bg-white/95 px-3.5 py-2.5 shadow-2xs backdrop-blur-md sm:px-6 lg:px-10 xl:px-12"
+        className="sticky top-14 z-20 w-full border-b border-slate-200/80 bg-white/95 px-3.5 py-2 backdrop-blur-md sm:px-6 lg:px-10 xl:px-12"
       >
-          <div
-            role="tablist"
-            className="flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            {tabs.map((tab) => {
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold tracking-tight transition sm:px-4 sm:text-sm ${active
-                    ? theme.activeTabClasses
+        <div
+          role="tablist"
+          className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {tabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={(e) => {
+                  e.currentTarget.scrollIntoView({
+                    behavior: 'smooth',
+                    inline: 'center',
+                    block: 'nearest',
+                  });
+                  selectTab(tab.id);
+                }}
+                className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-xs font-semibold transition sm:text-sm ${
+                  active
+                    ? 'bg-[#213448] text-white'
                     : tab.highlight
                       ? 'border border-[#94B4C1]/60 bg-[#EAE0CF]/35 text-[#213448] hover:bg-[#EAE0CF]/60'
-                      : 'text-[#547792] hover:bg-slate-100/80 hover:text-[#213448]'
-                    }`}
-                >
-                  <span>{tab.label}</span>
-                  {tab.badge !== undefined && tab.badge !== null && (
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${active
+                      : 'text-[#547792] hover:bg-slate-100 hover:text-[#213448]'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tab.badge !== undefined && tab.badge !== null && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                      active
                         ? 'bg-white/20 text-white'
-                        : 'bg-slate-200/80 text-[#213448]'
-                        }`}
-                    >
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                        : 'bg-slate-100 text-[#547792]'
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
       {/* Active Section Content (Full-Width Arena Canvas) */}
       <div
+        key={activeTab}
         data-testid="tournament-content-area"
-        className="w-full min-w-0 flex-1 space-y-6 px-4 py-5 sm:px-6 sm:py-6 lg:px-10 xl:px-12"
+        className="athleets-tab-panel w-full min-w-0 flex-1 space-y-6 px-4 py-5 sm:px-6 sm:py-6 lg:px-10 xl:px-12"
       >
-      {activeTab === 'overview' && (
+      {isWaitingForRoleTabResolution ? (
+        <div className="flex min-h-[240px] items-center justify-center">
+          <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-6 py-4 text-sm font-semibold text-[#213448] shadow-2xs">
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#94B4C1] border-t-[#213448]" />
+            Loading section...
+          </div>
+        </div>
+      ) : !isAvailableSection ? (
+        <div
+          data-testid="tournament-section-not-found"
+          className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-2xs sm:p-8"
+        >
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#547792]">
+            Section Unavailable
+          </p>
+          <h3 className="mt-2 text-lg font-bold text-[#213448]">
+            {urlSection ? `/${urlSection}` : 'Section'} is not available here
+          </h3>
+          <p className="mt-1.5 text-sm text-[#547792]">
+            This section does not apply to {tournament.name} or your current role in this tournament.
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => selectTab('overview')}
+              className="inline-flex min-h-[40px] cursor-pointer items-center justify-center rounded-xl bg-[#213448] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#547792]"
+            >
+              Return to Overview
+            </button>
+            <Link
+              to="/tournaments"
+              className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#213448] transition hover:border-[#94B4C1] hover:bg-slate-50"
+            >
+              All Tournaments
+            </Link>
+          </div>
+        </div>
+      ) : null}
+
+      {isAvailableSection && activeTab === 'overview' && (
         <PlayerOverviewSection
           tournament={tournament}
           theme={theme}
@@ -954,10 +971,10 @@ export function PlayerTournamentView({ tournamentId, user }) {
           inviteResponseError={inviteResponseError}
           inviteResponseSuccess={inviteResponseSuccess}
           onRespondInvite={handleRespondInvite}
-          onSelectTab={setActiveTab}
+          onSelectTab={selectTab}
           onInspectTeam={(teamId) => {
             setFocusedTeamId(teamId);
-            setActiveTab('teams');
+            selectTab('players');
           }}
           onOpenPlayer={setActivePlayerEntry}
           playerStatsById={playerStatsById}
@@ -965,7 +982,7 @@ export function PlayerTournamentView({ tournamentId, user }) {
         />
       )}
 
-      {activeTab === 'groups' && (
+      {isAvailableSection && activeTab === 'groups' && tournament.format === 'GROUPS' && (
         <PlayerGroupsSection
           tournament={tournament}
           theme={theme}
@@ -978,7 +995,7 @@ export function PlayerTournamentView({ tournamentId, user }) {
           myTeamId={myTeam?.id || ''}
           onInspectTeam={(teamId) => {
             setFocusedTeamId(teamId);
-            setActiveTab('teams');
+            selectTab('players');
           }}
           onOpenPlayer={setActivePlayerEntry}
           playerStatsById={playerStatsById}
@@ -986,7 +1003,66 @@ export function PlayerTournamentView({ tournamentId, user }) {
         />
       )}
 
-      {activeTab === 'knockout' && tournament.format === 'GROUPS' && (
+      {isAvailableSection && activeTab === 'standings' && (
+        <StandingsTab
+          tournament={tournament}
+          theme={theme}
+          groups={groups}
+          teams={teams}
+          matches={matches}
+          myTeamId={myTeam?.id || ''}
+          loadingTeams={loadingTeams}
+          teamsError={teamsError}
+          onRetryTeams={loadCompetitionData}
+          loadingGroups={loadingGroups}
+          groupsError={groupsError}
+          onRetryGroups={loadCompetitionData}
+          loadingMatches={loadingMatches}
+          matchesError={matchesError}
+          onRetryMatches={loadCompetitionData}
+          onSelectTeam={(teamId) => {
+            setFocusedTeamId(teamId);
+            selectTab('players');
+          }}
+        />
+      )}
+
+      {isAvailableSection && activeTab === 'players' && (
+        <PlayersTab
+          tournament={tournament}
+          user={user}
+          teams={teams}
+          players={players}
+          loadingPlayers={loadingPlayers}
+          playersError={playersError}
+          onRetryPlayers={loadCompetitionData}
+          captainTeam={isCaptainOfMyTeam ? myTeam : null}
+          selectedTeamId={focusedTeamId}
+          setSelectedTeamId={setFocusedTeamId}
+          resolveGroupName={resolveGroupName}
+          refreshingRoster={refreshingRoster}
+          onRefreshSingleTeam={handleRefreshSingleTeam}
+          inviteIntraLogin=""
+          setInviteIntraLogin={() => {}}
+          sendingInvite={sendingInvite}
+          inviteError={inviteError}
+          inviteSuccess={inviteSuccess}
+          onSendInvite={handleSendInvite}
+          removingUserId={removingUserId}
+          rosterActionError={rosterActionError}
+          rosterActionSuccess={rosterActionSuccess}
+          onRemoveMember={handleRemoveMember}
+          onOpenPlayer={setActivePlayerEntry}
+          onGoToManagement={() => selectTab('my-team')}
+          playerStatsById={playerStatsById}
+          playerCardThemesById={playerCardThemesById}
+          isMarketOpen={isMarketOpen}
+          loadingMarketStatus={loadingMarketStatus}
+          onRefreshMarketStatus={() => loadTournamentMarketStatus({ silent: false })}
+        />
+      )}
+
+      {isAvailableSection && activeTab === 'knockout' && tournament.format === 'GROUPS' && (
         <KnockoutBracketTab
           tournament={tournament}
           groups={groups}
@@ -998,11 +1074,11 @@ export function PlayerTournamentView({ tournamentId, user }) {
           loadingGroups={loadingGroups}
           myTeamId={myTeam?.id || ''}
           isOrganizer={false}
-          onGoToGroups={() => setActiveTab('groups')}
+          onGoToGroups={() => selectTab('groups')}
         />
       )}
 
-      {activeTab === 'teams' && (
+      {isAvailableSection && activeTab === 'teams' && (
         <PlayerTeamsSection
           tournament={tournament}
           theme={theme}
@@ -1013,17 +1089,18 @@ export function PlayerTournamentView({ tournamentId, user }) {
           myTeamId={myTeam?.id || ''}
           resolveGroupName={resolveGroupName}
           initialExpandedTeamId={focusedTeamId}
-          onOpenMyTeam={() => setActiveTab('my-team')}
+          onOpenMyTeam={() => selectTab('my-team')}
           onOpenPlayer={setActivePlayerEntry}
           playerStatsById={playerStatsById}
           playerCardThemesById={playerCardThemesById}
         />
       )}
 
-      {activeTab === 'matches' && (
+      {isAvailableSection && activeTab === 'matches' && (
         <PlayerMatchesSection
           tournament={tournament}
           theme={theme}
+          teams={teams}
           groups={groups}
           matches={matches}
           loading={loadingMatches}
@@ -1033,7 +1110,7 @@ export function PlayerTournamentView({ tournamentId, user }) {
         />
       )}
 
-      {activeTab === 'my-team' && myTeam && (
+      {isAvailableSection && activeTab === 'my-team' && myTeam && (
         <PlayerMyTeamSection
           tournament={tournament}
           theme={theme}
@@ -1072,11 +1149,12 @@ export function PlayerTournamentView({ tournamentId, user }) {
         />
       )}
 
-      {activeTab === 'statistics' && (
+      {isAvailableSection && activeTab === 'statistics' && (
         <PlayerStatsSection
           tournament={tournament}
           theme={theme}
           teams={teams}
+          matches={matches}
           players={players}
           loadingPlayers={loadingPlayers}
           playersError={playersError}

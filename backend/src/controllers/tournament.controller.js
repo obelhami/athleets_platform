@@ -922,19 +922,21 @@ export async function createTournamentTeam(req, res) {
 
 /**
  * PUT /api/tournaments/:tournamentId/teams/:teamId/captain
- * BDS assigns or replaces the captain of a specific team in their tournament.
+ * SUPER_USER or owning campus BDS assigns or replaces the captain of a team
+ * across any non-cancelled tournament status using an eligible existing member of that team.
  * Body: { userId: string }
  */
 export async function assignTeamCaptain(req, res) {
 	try {
 		const { tournamentId, teamId } = req.params;
-		const { userId } = req.body;
+		const { userId } = req.body || {};
 
-		if (!userId) {
-			return res.status(400).json({ message: 'userId is required' });
+		const cleanUserId = validateTournamentIdParam(userId);
+		if (!cleanUserId) {
+			return res.status(400).json({ message: 'A valid userId is required' });
 		}
 
-		// 1. Verify tournament ownership and status
+		// 1. Verify tournament existence, ownership/campus scope, and non-cancelled status
 		const tournament = await prisma.tournament.findUnique({
 			where: { id: tournamentId },
 		});
@@ -943,12 +945,17 @@ export async function assignTeamCaptain(req, res) {
 			return res.status(404).json({ message: 'Tournament not found' });
 		}
 
-		if (tournament.bdsId !== req.user.id || tournament.campus !== req.user.campus) {
+		if (
+			req.user.role !== 'SUPER_USER' &&
+			(tournament.bdsId !== req.user.id || tournament.campus !== req.user.campus)
+		) {
 			return res.status(403).json({ message: 'You can only manage tournaments in your campus' });
 		}
 
-		if (![ 'REGISTRATION'].includes(tournament.status)) {
-			return res.status(400).json({ message: 'Cannot change captain once the tournament is ongoing' });
+		if (tournament.status === 'CANCELLED') {
+			return res.status(400).json({
+				message: 'Cannot change captain for a cancelled tournament.',
+			});
 		}
 
 		// 2. Verify team belongs to this tournament
@@ -960,8 +967,8 @@ export async function assignTeamCaptain(req, res) {
 			return res.status(404).json({ message: 'Team not found in this tournament' });
 		}
 
-		// 3. Verify target player belongs to the same campus
-		const player = await prisma.user.findUnique({ where: { id: userId } });
+		// 3. Verify target player is an active PLAYER on the tournament campus
+		const player = await prisma.user.findUnique({ where: { id: cleanUserId } });
 
 		if (!player || player.role !== 'PLAYER' || player.status !== 'ACTIVE') {
 			return res.status(404).json({ message: 'Player not found or inactive' });
@@ -973,10 +980,10 @@ export async function assignTeamCaptain(req, res) {
 			});
 		}
 
-		// 4. Ensure player isn't already on a DIFFERENT team in this tournament
+		// 4. Require target player to be an existing member of THIS team
 		const existingMembership = await prisma.teamMember.findUnique({
 			where: {
-				tournamentId_userId: { tournamentId, userId },
+				tournamentId_userId: { tournamentId, userId: cleanUserId },
 			},
 		});
 
@@ -986,33 +993,23 @@ export async function assignTeamCaptain(req, res) {
 			});
 		}
 
-		// 5. Atomically demote any previous captain on this team and promote/add the new captain
+		if (!existingMembership) {
+			return res.status(400).json({
+				message: 'Only existing active members of this team can be assigned as captain.',
+			});
+		}
+
+		// 5. Atomically demote any previous captain on this team and promote the selected member
 		const updatedTeam = await prisma.$transaction(async (tx) => {
 			await tx.teamMember.updateMany({
 				where: { teamId, role: 'CAPTAIN' },
 				data: { role: 'PLAYER' },
 			});
 
-			if (existingMembership) {
-				await tx.teamMember.update({
-					where: { id: existingMembership.id },
-					data: { role: 'CAPTAIN' },
-				});
-			} else {
-				const currentRosterCount = await tx.teamMember.count({ where: { teamId } });
-				if (currentRosterCount >= tournament.maxPlayersPerTeam) {
-					throw new Error('TEAM_FULL');
-				}
-
-				await tx.teamMember.create({
-					data: {
-						role: 'CAPTAIN',
-						tournamentId,
-						teamId,
-						userId,
-					},
-				});
-			}
+			await tx.teamMember.update({
+				where: { id: existingMembership.id },
+				data: { role: 'CAPTAIN' },
+			});
 
 			return tx.team.findUnique({
 				where: { id: teamId },
@@ -1027,6 +1024,7 @@ export async function assignTeamCaptain(req, res) {
 									intraLogin: true,
 									email: true,
 									avatarUrl: true,
+									campus: true,
 								},
 							},
 						},
@@ -1036,13 +1034,10 @@ export async function assignTeamCaptain(req, res) {
 		});
 
 		return res.status(200).json({
-			message: 'Team captain assigned successfully',
+			message: 'Team captain updated successfully.',
 			team: updatedTeam,
 		});
 	} catch (error) {
-		if (error.message === 'TEAM_FULL') {
-			return res.status(400).json({ message: 'Team roster is already at maximum capacity' });
-		}
 		console.error('Assign captain error:', error);
 		return res.status(500).json({ message: 'Internal server error' });
 	}

@@ -10,6 +10,7 @@ import {
 import { ROLES } from '../utils/permissions';
 import { useToast } from '../context/ToastContext';
 import { PlayerAvatar, TeamCrest } from './tournament/TournamentVisuals';
+import { buildTournamentUrl } from '../utils/tournamentRoutes';
 
 export const INVITES_UPDATED_EVENT = 'athleets:invites-updated';
 const POLL_INTERVAL_MS = 15000;
@@ -373,7 +374,11 @@ export function NotificationBell({ user }) {
                               team in{' '}
                               {tournamentId ? (
                                 <Link
-                                  to={`/dashboard/tournaments/${tournamentId}`}
+                                  to={
+                                    invite.tournament?.name
+                                      ? buildTournamentUrl(invite.tournament)
+                                      : `/tournament/${tournamentId}`
+                                  }
                                   onClick={() => setOpen(false)}
                                   className="font-bold text-[#213448] underline decoration-[#94B4C1] underline-offset-2 hover:text-[#547792]"
                                 >
@@ -435,7 +440,11 @@ export function NotificationBell({ user }) {
                             </button>
                             {tournamentId && (
                               <Link
-                                to={`/dashboard/tournaments/${tournamentId}`}
+                                to={
+                                  invite.tournament?.name
+                                    ? buildTournamentUrl(invite.tournament)
+                                    : `/tournament/${tournamentId}`
+                                }
                                 onClick={() => setOpen(false)}
                                 className="ml-auto inline-flex items-center gap-1 text-[11px] font-semibold text-[#547792] hover:text-[#213448]"
                               >
@@ -505,7 +514,11 @@ export function NotificationBell({ user }) {
                               )}
                               {tournamentId && (
                                 <Link
-                                  to={`/dashboard/tournaments/${tournamentId}`}
+                                  to={
+                                    notif.tournament?.name
+                                      ? buildTournamentUrl(notif.tournament)
+                                      : `/tournament/${tournamentId}`
+                                  }
                                   onClick={() => {
                                     if (isUnread) handleMarkRead(notif);
                                     setOpen(false);

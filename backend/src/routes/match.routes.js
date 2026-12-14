@@ -9,6 +9,7 @@ import {
   getMatches,
   scheduleMatch,
   startMatch,
+  updateFinishedMatchResult,
   updateMatchEvent,
 } from '../controllers/match.controller.js';
 import { authenticate, authorize } from '../middlewares/auth.middleware.js';
@@ -34,5 +35,6 @@ router.delete(
   deleteMatchEvent
 );
 router.patch('/:matchId/finish', authenticate, authorize('SUPER_USER', 'BDS'), finishMatch);
+router.patch('/:matchId/result', authenticate, authorize('SUPER_USER', 'BDS'), updateFinishedMatchResult);
 
 export default router;

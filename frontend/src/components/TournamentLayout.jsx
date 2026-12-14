@@ -23,7 +23,7 @@ export function TournamentLayout() {
       >
         <div className="flex min-w-0 items-center gap-2.5 sm:gap-3.5">
           <Link
-            to="/dashboard/tournaments"
+            to="/tournaments"
             data-testid="back-to-dashboard-link"
             className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#EAE0CF] transition hover:border-[#94B4C1]/60 hover:bg-white/15"
           >

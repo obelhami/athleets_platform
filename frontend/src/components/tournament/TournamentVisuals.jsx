@@ -336,13 +336,12 @@ export function PlayerProfileModal({
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#101d2c] px-4 py-3">
           <span
             data-testid="player-profile-classification-badge"
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-wider ${
-              resolvedTheme === 'legend'
-                ? 'border-[#f6dfa8]/70 bg-[#38290e]/90 text-[#f6dfa8]'
-                : resolvedTheme === 'special'
-                  ? 'border-[#7dd3fc]/70 bg-[#0d2a49]/90 text-[#bae6fd]'
-                  : 'border-white/20 bg-white/10 text-[#EAE0CF]'
-            }`}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-wider ${resolvedTheme === 'legend'
+              ? 'border-[#f6dfa8]/70 bg-[#38290e]/90 text-[#f6dfa8]'
+              : resolvedTheme === 'special'
+                ? 'border-[#7dd3fc]/70 bg-[#0d2a49]/90 text-[#bae6fd]'
+                : 'border-white/20 bg-white/10 text-[#EAE0CF]'
+              }`}
           >
             {classificationLabel}
           </span>

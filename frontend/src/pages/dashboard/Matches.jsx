@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { TeamCrest } from '../../components/tournament/TournamentVisuals';
 import { getMatches } from '../../services/auth';
-import { formatMatchKickoff } from '../../utils/matchSchedule';
+import { formatMatchKickoff, getFinishedMatchWeightClasses } from '../../utils/matchSchedule';
 import { ROLES } from '../../utils/permissions';
 
 const STATUS_BADGE_MAP = {
@@ -226,6 +226,8 @@ export function Matches() {
             const statusMeta = STATUS_BADGE_MAP[match.status] || STATUS_BADGE_MAP.SCHEDULED;
             const kickoff = formatMatchKickoff(match.scheduledAt);
             const eventCount = match._count?.events ?? 0;
+            const { homeNameClass, awayNameClass, homeScoreClass, awayScoreClass } =
+              getFinishedMatchWeightClasses(match);
 
             return (
               <Link
@@ -267,11 +269,13 @@ export function Matches() {
                     <div className="flex items-center justify-between gap-2.5 rounded-xl bg-[#F7F9FB] px-3 py-2">
                       <div className="flex min-w-0 items-center gap-2.5">
                         <TeamCrest team={match.homeTeam} size="sm" />
-                        <p className="line-clamp-2 break-words text-sm font-semibold text-[#213448]">
+                        <p className={`line-clamp-2 break-words text-sm text-[#213448] ${homeNameClass}`}>
                           {match.homeTeam?.name || 'Home'}
                         </p>
                       </div>
-                      <span className="shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-sm font-bold text-[#EAE0CF]">
+                      <span
+                        className={`shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-sm text-[#EAE0CF] tabular-nums ${homeScoreClass}`}
+                      >
                         {match.homeScore ?? 0}
                       </span>
                     </div>
@@ -279,42 +283,44 @@ export function Matches() {
                     <div className="flex items-center justify-between gap-2.5 rounded-xl bg-[#F7F9FB] px-3 py-2">
                       <div className="flex min-w-0 items-center gap-2.5">
                         <TeamCrest team={match.awayTeam} size="sm" />
-                        <p className="line-clamp-2 break-words text-sm font-semibold text-[#213448]">
+                        <p className={`line-clamp-2 break-words text-sm text-[#213448] ${awayNameClass}`}>
                           {match.awayTeam?.name || 'Away'}
                         </p>
                       </div>
-                      <span className="shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-sm font-bold text-[#EAE0CF]">
+                      <span
+                        className={`shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-sm text-[#EAE0CF] tabular-nums ${awayScoreClass}`}
+                      >
                         {match.awayScore ?? 0}
                       </span>
                     </div>
                   </div>
 
-                  {/* Tablet & Desktop (sm+): 3-column scoreboard */}
+                  {/* Tablet & Desktop (sm+): clean 3-column scoreboard */}
                   <div className="hidden items-center gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <TeamCrest team={match.homeTeam} size="md" />
-                      <div className="min-w-0">
-                        <p className="line-clamp-2 break-words text-sm font-semibold leading-snug text-[#213448]">
-                          {match.homeTeam?.name || 'Home'}
-                        </p>
-                        <p className="text-[11px] text-[#547792]">Home</p>
-                      </div>
+                    <div className="flex min-w-0 items-center justify-end gap-2.5 text-right">
+                      <p
+                        className={`line-clamp-2 break-words text-sm leading-snug text-[#213448] ${homeNameClass}`}
+                      >
+                        {match.homeTeam?.name || 'Home'}
+                      </p>
+                      <TeamCrest team={match.homeTeam} size="sm" />
                     </div>
 
-                    <div className="shrink-0 justify-self-center rounded-xl bg-[#213448] px-4 py-2 text-center">
-                      <span className="text-base font-bold tracking-wider text-[#EAE0CF]">
-                        {match.homeScore ?? 0} – {match.awayScore ?? 0}
+                    <div className="shrink-0 justify-self-center rounded-xl bg-[#213448] px-3.5 py-1.5 text-center">
+                      <span className="inline-flex items-center gap-1 text-sm tracking-wider text-[#EAE0CF] tabular-nums">
+                        <span className={homeScoreClass}>{match.homeScore ?? 0}</span>
+                        <span className="font-normal opacity-80">–</span>
+                        <span className={awayScoreClass}>{match.awayScore ?? 0}</span>
                       </span>
                     </div>
 
-                    <div className="flex min-w-0 flex-row-reverse items-center justify-start gap-2.5">
-                      <TeamCrest team={match.awayTeam} size="md" />
-                      <div className="min-w-0 text-right">
-                        <p className="line-clamp-2 break-words text-sm font-semibold leading-snug text-[#213448]">
-                          {match.awayTeam?.name || 'Away'}
-                        </p>
-                        <p className="text-[11px] text-[#547792]">Away</p>
-                      </div>
+                    <div className="flex min-w-0 items-center justify-start gap-2.5 text-left">
+                      <TeamCrest team={match.awayTeam} size="sm" />
+                      <p
+                        className={`line-clamp-2 break-words text-sm leading-snug text-[#213448] ${awayNameClass}`}
+                      >
+                        {match.awayTeam?.name || 'Away'}
+                      </p>
                     </div>
                   </div>
                 </div>

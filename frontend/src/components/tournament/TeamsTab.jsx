@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Button } from '../Button';
 import { Input } from '../Input';
 import {
+  ROLES,
   canAssignCaptain,
   canCreateGroups,
   canCreateTeams,
@@ -50,7 +51,13 @@ export function TeamsTab({
 }) {
   const isLeague = tournament.format === 'LIGA';
   const showCreateTeam = canCreateTeams(user.role);
-  const showAssignCaptain = canAssignCaptain(user.role);
+  const canManageTeamLeadership =
+    canAssignCaptain(user.role) &&
+    (user.role === ROLES.SUPER_USER ||
+      (user.role === ROLES.BDS &&
+        tournament.bdsId === user.id &&
+        tournament.campus === user.campus));
+  const showAssignCaptain = canManageTeamLeadership && tournament.status !== 'CANCELLED';
   const showGroupActions = canCreateGroups(user.role);
   const [showCreatePanel, setShowCreatePanel] = useState(teams.length === 0);
   const [showInitialCaptainPicker, setShowInitialCaptainPicker] = useState(false);
@@ -279,169 +286,148 @@ export function TeamsTab({
             return (
               <article
                 key={team.id}
-                className={`group flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border bg-white shadow-2xs transition ${isOwnCaptainTeam
-                  ? 'border-[#213448] ring-2 ring-[#94B4C1]/40'
-                  : `border-slate-200 ${theme.cardBorderHover} hover:shadow-md`
+                className={`group flex min-w-0 flex-col justify-between rounded-2xl border bg-white p-5 transition ${isOwnCaptainTeam
+                  ? 'border-[#213448] ring-2 ring-[#94B4C1]/35'
+                  : 'border-slate-200/80 hover:border-[#94B4C1]'
                   }`}
               >
-                {/* Competition ribbon accent */}
-                <div className={`h-1.5 w-full bg-gradient-to-r ${theme.cardTopBar}`} />
-
-                <div className="flex flex-1 flex-col justify-between p-5">
-                  <div className="space-y-4">
-                    {/* Club Identity */}
-                    <div className="flex flex-wrap items-start justify-between gap-2.5 sm:flex-nowrap sm:gap-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <TeamCrest team={team} size="md" />
-                        <div className="min-w-0">
-                          <h4 className="break-words text-base font-extrabold tracking-tight text-[#213448]">
-                            {team.name}
-                          </h4>
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                            {isLeague ? (
-                              <span className="rounded-md border border-[#94B4C1]/50 bg-[#EAE0CF]/40 px-2 py-0.5 text-[11px] font-semibold text-[#213448]">
-                                Single League
-                              </span>
-                            ) : (
-                              <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-[#547792]">
-                                {groupLabel ? groupLabel : 'Unassigned Group'}
-                              </span>
-                            )}
-                            {isOwnCaptainTeam && (
-                              <span className="rounded-md bg-[#213448] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#EAE0CF]">
-                                Your Club
-                              </span>
-                            )}
-                          </div>
+                <div className="space-y-4">
+                  {/* Club Identity + Compact Capacity */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <TeamCrest team={team} size="md" />
+                      <div className="min-w-0">
+                        <h4 className="break-words text-base font-bold tracking-tight text-[#213448]">
+                          {team.name}
+                        </h4>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-[#547792]">
+                          <span>
+                            {isLeague ? 'League' : groupLabel || 'Unassigned'}
+                          </span>
+                          <span>·</span>
+                          <span>
+                            {rosterCount}/{maxPlayers} players
+                          </span>
+                          {isOwnCaptainTeam && (
+                            <span className="rounded-md bg-[#213448] px-1.5 py-0.5 text-[10px] font-semibold text-[#EAE0CF]">
+                              My Club
+                            </span>
+                          )}
                         </div>
                       </div>
-
-                      <span
-                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${isReady
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                          : 'border-[#94B4C1]/50 bg-[#EAE0CF]/60 text-[#213448]'
-                          }`}
-                      >
-                        {isReady ? 'Match Ready' : 'Recruiting'}
-                      </span>
                     </div>
 
-                    {/* Squad Capacity Progress */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-[#547792]">Squad Capacity</span>
-                        <span className="font-bold text-[#213448]">
-                          {rosterCount} / {maxPlayers} players
-                        </span>
-                      </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className={`h-full rounded-full transition-all ${theme.progressFill}`}
-                          style={{ width: `${fillPercent}%` }}
-                        />
-                      </div>
-                      <p className="text-[11px] text-[#547792]">
-                        Minimum {minPlayers} players required{' '}
-                        {isLeague ? 'for league kickoff' : 'for draw'}
-                      </p>
-                    </div>
-
-                    {/* Captain Showcase */}
-                    <div>
-                      <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#547792]">
-                        Team Captain
-                      </p>
-                      {captain?.user ? (
-                        <FootballPlayerCard
-                          variant="compact"
-                          theme={
-                            captain.user.id ? playerCardThemesById[captain.user.id] || 'elite' : 'elite'
-                          }
-                          player={captain.user}
-                          role="CAPTAIN"
-                          team={team}
-                          stats={captain.user.id ? playerStatsById[captain.user.id] || null : null}
-                          onClick={() =>
-                            onOpenPlayer({
-                              user: captain.user,
-                              role: 'CAPTAIN',
-                              team,
-                              teamName: team.name,
-                              groupName: groupLabel,
-                              joinedAt: captain.joinedAt,
-                              stats: captain.user.id ? playerStatsById[captain.user.id] || null : null,
-                              cardTheme: captain.user.id
-                                ? playerCardThemesById[captain.user.id] || 'elite'
-                                : 'elite',
-                            })
-                          }
-                        />
-                      ) : (
-                        <p className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5 text-xs font-medium text-[#547792]">
-                          No captain assigned yet
-                        </p>
-                      )}
-                    </div>
+                    <span
+                      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${isReady
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-slate-200 bg-[#F7F9FB] text-[#547792]'
+                        }`}
+                    >
+                      {isReady ? 'Ready' : `${minPlayers}+ needed`}
+                    </span>
                   </div>
 
-                  {/* Role-Based Footer Actions */}
-                  <div className="mt-5 flex flex-col gap-2 border-t border-slate-100 pt-3.5 min-[380px]:flex-row min-[380px]:flex-wrap">
+                  {/* Team Captain */}
+                  <div>
+                    <p className="mb-1.5 text-xs font-medium text-[#547792]">Captain</p>
+                    {captain?.user ? (
+                      <FootballPlayerCard
+                        variant="compact"
+                        theme={
+                          captain.user.id ? playerCardThemesById[captain.user.id] || 'elite' : 'elite'
+                        }
+                        player={captain.user}
+                        role="CAPTAIN"
+                        team={team}
+                        stats={captain.user.id ? playerStatsById[captain.user.id] || null : null}
+                        onClick={() =>
+                          onOpenPlayer({
+                            user: captain.user,
+                            role: 'CAPTAIN',
+                            team,
+                            teamName: team.name,
+                            groupName: groupLabel,
+                            joinedAt: captain.joinedAt,
+                            stats: captain.user.id ? playerStatsById[captain.user.id] || null : null,
+                            cardTheme: captain.user.id
+                              ? playerCardThemesById[captain.user.id] || 'elite'
+                              : 'elite',
+                          })
+                        }
+                      />
+                    ) : (
+                      <p className="rounded-xl bg-[#F7F9FB] px-3 py-2 text-xs text-[#547792]">
+                        No captain assigned
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Clean Non-Cramped Footer Actions */}
+                <div className="mt-4 space-y-2 border-t border-slate-100 pt-3.5">
+                  <div className="grid grid-cols-2 gap-2">
                     <Button
                       size="sm"
                       variant="outline"
-                      className="min-[380px]:!w-auto min-[380px]:flex-1"
                       onClick={() => onViewTeamRoster(team.id)}
                     >
                       View Squad
                     </Button>
 
-                    {canAddPlayersToClub && onAddPlayerToTeam && !isOwnCaptainTeam && (
+                    {canAddPlayersToClub && onAddPlayerToTeam && !isOwnCaptainTeam ? (
                       <Button
                         size="sm"
-                        className="min-[380px]:!w-auto min-[380px]:flex-1"
                         onClick={() => onAddPlayerToTeam(team.id)}
                       >
                         Add Player
                       </Button>
-                    )}
-
-                    {showAssignCaptain && (
+                    ) : isOwnCaptainTeam ? (
+                      <Button
+                        size="sm"
+                        onClick={() => onManageOwnCaptainTeam(team.id)}
+                      >
+                        My Squad
+                      </Button>
+                    ) : showAssignCaptain ? (
                       <Button
                         size="sm"
                         variant="secondary"
-                        className="min-[380px]:!w-auto min-[380px]:flex-1"
                         onClick={() => onOpenAssignCaptainModal(team)}
                       >
                         {captain ? 'Change Captain' : 'Assign Captain'}
                       </Button>
-                    )}
-
-                    {showGroupActions && !isLeague && team.groupId && onRequestRemoveTeamFromGroup && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="border-[#94B4C1] text-[#213448] hover:bg-[#EAE0CF]/40 min-[380px]:!w-auto min-[380px]:flex-1"
-                        onClick={() =>
-                          onRequestRemoveTeamFromGroup(
-                            { id: team.groupId, name: groupLabel || 'Group' },
-                            team
-                          )
-                        }
-                      >
-                        Remove from Group
-                      </Button>
-                    )}
-
-                    {isOwnCaptainTeam && (
-                      <Button
-                        size="sm"
-                        className="min-[380px]:!w-auto min-[380px]:flex-1"
-                        onClick={() => onManageOwnCaptainTeam(team.id)}
-                      >
-                        Manage My Squad
-                      </Button>
+                    ) : (
+                      <div />
                     )}
                   </div>
+
+                  {(showAssignCaptain || (showGroupActions && !isLeague && team.groupId && onRequestRemoveTeamFromGroup)) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
+                      {showAssignCaptain && (canAddPlayersToClub && onAddPlayerToTeam && !isOwnCaptainTeam || isOwnCaptainTeam) && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenAssignCaptainModal(team)}
+                          className="cursor-pointer font-semibold text-[#547792] transition-colors hover:text-[#213448]"
+                        >
+                          {captain ? 'Change Captain' : 'Assign Captain'}
+                        </button>
+                      )}
+                      {showGroupActions && !isLeague && team.groupId && onRequestRemoveTeamFromGroup && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onRequestRemoveTeamFromGroup(
+                              { id: team.groupId, name: groupLabel || 'Group' },
+                              team
+                            )
+                          }
+                          className="cursor-pointer font-medium text-[#547792] transition-colors hover:text-red-600"
+                        >
+                          Remove from Group
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </article>
             );

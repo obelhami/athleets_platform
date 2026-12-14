@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { Button } from '../../components/Button';
+import { EditFinishedResultModal } from '../../components/match/EditFinishedResultModal';
+import { MatchBoard } from '../../components/match/MatchBoard';
 import { MatchEventModal } from '../../components/match/MatchEventModal';
 import { getEventPresentation, MatchTimeline } from '../../components/match/MatchTimeline';
 import { PlayerAvatar, TeamCrest } from '../../components/tournament/TournamentVisuals';
@@ -9,11 +11,13 @@ import {
   deleteMatchEvent,
   finishMatch,
   getMatchById,
+  getTournaments,
   startMatch,
+  updateFinishedMatchResult,
   updateMatchEvent,
 } from '../../services/auth';
-import { formatMatchKickoff } from '../../utils/matchSchedule';
 import { getStatusBadgeStyle } from '../../utils/tournamentTheme';
+import { buildTournamentUrl } from '../../utils/tournamentRoutes';
 import { useToast } from '../../context/ToastContext';
 
 export const MATCH_UPDATED_EVENT = 'athleets:match-updated';
@@ -40,28 +44,25 @@ function dispatchMatchUpdated(matchObj) {
   }
 }
 
-const STATUS_BANNER = {
-  SCHEDULED: {
-    label: 'SCHEDULED',
-    badgeClasses: 'border-[#EAE0CF]/50 bg-[#EAE0CF]/20 text-[#EAE0CF]',
-  },
-  LIVE: {
-    label: 'LIVE',
-    badgeClasses: 'border-emerald-300 bg-emerald-400 text-[#213448]',
-  },
-  FINISHED: {
-    label: 'FINISHED',
-    badgeClasses: 'border-white/30 bg-white/15 text-white',
-  },
-  CANCELLED: {
-    label: 'CANCELLED',
-    badgeClasses: 'border-red-300/60 bg-red-500/30 text-red-100',
-  },
-};
-
 export function MatchCenter() {
   const { matchId } = useParams();
+  const location = useLocation();
   const { toast } = useToast();
+  const [allTournaments, setAllTournaments] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    getTournaments()
+      .then((res) => {
+        if (active && Array.isArray(res?.tournaments)) {
+          setAllTournaments(res.tournaments);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [match, setMatch] = useState(null);
   const [canManage, setCanManage] = useState(false);
@@ -71,11 +72,17 @@ export function MatchCenter() {
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState('');
   const [actionSuccess, setActionSuccess] = useState('');
+  const [propagationWarning, setPropagationWarning] = useState('');
+  const [downstreamSummary, setDownstreamSummary] = useState([]);
 
   const [eventModalMode, setEventModalMode] = useState(null); // 'GOAL' | 'YELLOW_CARD' | 'RED_CARD' | null
   const [editingEvent, setEditingEvent] = useState(null);
   const [deletingEvent, setDeletingEvent] = useState(null);
   const [confirmFinishOpen, setConfirmFinishOpen] = useState(false);
+
+  // Edit finished match result modal state
+  const [editResultOpen, setEditResultOpen] = useState(false);
+  const autoOpenedEditResultRef = useRef(false);
 
   const loadMatch = useCallback(async () => {
     setLoading(true);
@@ -90,6 +97,49 @@ export function MatchCenter() {
       setLoading(false);
     }
   }, [matchId]);
+
+  useEffect(() => {
+    const incomingReturn = location.state?.returnTo;
+    if (
+      matchId &&
+      typeof incomingReturn === 'string' &&
+      incomingReturn.startsWith('/tournaments/')
+    ) {
+      try {
+        sessionStorage.setItem(`athleets_match_return:${matchId}`, incomingReturn);
+      } catch {
+        // Ignore sessionStorage errors
+      }
+    }
+  }, [matchId, location.state]);
+
+  const savedTournamentReturn = useMemo(() => {
+    const incoming = location.state?.returnTo;
+    if (typeof incoming === 'string' && incoming.startsWith('/tournaments/')) {
+      return incoming;
+    }
+    if (!matchId) return '';
+    try {
+      const stored = sessionStorage.getItem(`athleets_match_return:${matchId}`);
+      return stored && stored.startsWith('/tournaments/') ? stored : '';
+    } catch {
+      return '';
+    }
+  }, [matchId, location.state]);
+
+  const backToMatchesUrl = useMemo(() => {
+    if (match?.tournament?.id) {
+      return buildTournamentUrl(
+        match.tournament,
+        'matches',
+        allTournaments
+      );
+    }
+    if (savedTournamentReturn) {
+      return savedTournamentReturn;
+    }
+    return '/tournaments';
+  }, [match?.tournament, allTournaments, savedTournamentReturn]);
 
   useEffect(() => {
     setActionError('');
@@ -174,6 +224,67 @@ export function MatchCenter() {
     }
   }
 
+  function openEditResultDialog() {
+    if (!match || !canManage || match.status !== 'FINISHED') return;
+    setEditResultOpen(true);
+  }
+
+  useEffect(() => {
+    if (
+      location.state?.openEditResult &&
+      !autoOpenedEditResultRef.current &&
+      !loading &&
+      canManage &&
+      match?.status === 'FINISHED'
+    ) {
+      autoOpenedEditResultRef.current = true;
+      setEditResultOpen(true);
+    }
+  }, [location.state, loading, canManage, match]);
+
+  async function handleSaveFinishedResult(payload) {
+    if (actionLoading || !match || !canManage || match.status !== 'FINISHED') return;
+
+    setActionError('');
+    setActionSuccess('');
+    setPropagationWarning('');
+    setDownstreamSummary([]);
+    setActionLoading(true);
+    try {
+      const res = await updateFinishedMatchResult(match.id, payload);
+      if (res?.match) {
+        setMatch(res.match);
+        dispatchMatchUpdated(res.match);
+      } else {
+        await loadMatch();
+        dispatchMatchUpdated(match);
+      }
+      setEditResultOpen(false);
+      if (res?.propagationWarning) {
+        setPropagationWarning(res.propagationWarning);
+        toast.warning?.(res.propagationWarning) ?? toast.error(res.propagationWarning);
+      } else {
+        const updatedList = Array.isArray(res?.updatedDownstreamMatches)
+          ? res.updatedDownstreamMatches
+          : [];
+        setDownstreamSummary(updatedList);
+        const msg =
+          updatedList.length > 0
+            ? `Match result updated and ${updatedList.length} downstream fixture${updatedList.length === 1 ? '' : 's'} synchronized.`
+            : res?.message || 'Finished match result updated.';
+        setActionSuccess(msg);
+        toast.success(msg);
+      }
+    } catch (err) {
+      const errMsg = err.message || 'Failed to update finished match result.';
+      setActionError(errMsg);
+      toast.error(errMsg);
+      setEditResultOpen(false);
+    } finally {
+      setActionLoading(false);
+    }
+  }
+
   async function handleConfirmFinish() {
     if (actionLoading || !match) return;
     setActionError('');
@@ -241,17 +352,26 @@ export function MatchCenter() {
           {error || 'Match not found.'}
         </div>
         <Link
-          to="/dashboard/matches"
+          to={backToMatchesUrl}
+          data-testid="back-to-matches-link"
           className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#213448] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#547792]"
         >
-          &larr; Back to Matches
+          <svg
+            className="h-4 w-4 shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            aria-hidden="true"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+          <span>Back to Matches</span>
         </Link>
       </div>
     );
   }
 
-  const statusMeta = STATUS_BANNER[match.status] || STATUS_BANNER.SCHEDULED;
-  const kickoff = formatMatchKickoff(match.scheduledAt);
   const isLive = match.status === 'LIVE';
   const isScheduled = match.status === 'SCHEDULED';
   const isFinished = match.status === 'FINISHED';
@@ -259,126 +379,15 @@ export function MatchCenter() {
   const isTournamentInProgress = tournamentStatus === 'ONGOING';
   const tournamentStatusInfo = getStatusBadgeStyle(tournamentStatus);
 
-  const winnerName =
-    isFinished && match.winnerTeamId
-      ? match.winnerTeamId === match.homeTeamId
-        ? match.homeTeam?.name
-        : match.awayTeam?.name
-      : null;
-
   return (
-    <div className="space-y-6">
-      {/* Match Broadcast Header */}
-      <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-[#213448] p-5 text-white shadow-xs sm:p-7">
-        <div className="space-y-5">
-          {/* Top Breadcrumb + Refresh */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <Link
-                to="/dashboard/matches"
-                className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#EAE0CF] transition hover:bg-white/15"
-              >
-                &larr; Matches
-              </Link>
-              {match.tournament && (
-                <Link
-                  to={`/dashboard/tournaments/${match.tournament.id}`}
-                  className="inline-flex min-h-[34px] max-w-full items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-[#94B4C1] transition hover:bg-white/15 hover:text-white"
-                >
-                  <span className="truncate">{match.tournament.name}</span>
-                </Link>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold uppercase tracking-wider ${statusMeta.badgeClasses}`}
-              >
-                {isLive && (
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" />
-                )}
-                {statusMeta.label}
-              </span>
-              <button
-                type="button"
-                onClick={loadMatch}
-                className="inline-flex min-h-[34px] cursor-pointer items-center rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20"
-              >
-                Refresh
-              </button>
-            </div>
-          </div>
-
-          {/* Competition Meta */}
-          <div className="text-center text-xs text-[#94B4C1]">
-            <p className="font-semibold text-[#EAE0CF]">
-              {match.tournament?.name || 'Tournament'}
-              {match.group?.name ? ` · ${match.group.name}` : ''}
-              {' · '}
-              {(match.stage || 'MATCH').replace(/_/g, ' ')} · Round {match.roundNumber}
-              {match.legNumber ? ` · Leg ${match.legNumber}` : ''}
-            </p>
-            <p className="mt-1">
-              {kickoff ? `Kickoff: ${kickoff.full}` : 'Kickoff schedule: Not scheduled'}
-            </p>
-          </div>
-
-          {/* Scoreboard */}
-          <div className="grid grid-cols-1 items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.06] p-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:p-6">
-            {/* Home Team */}
-            <div className="flex min-w-0 items-center justify-center gap-3 sm:justify-end sm:text-right">
-              <div className="order-2 min-w-0 sm:order-1">
-                <p className="break-words text-base font-bold tracking-tight text-white sm:text-xl">
-                  {match.homeTeam?.name || 'Home Club'}
-                </p>
-                <p className="text-[11px] text-[#94B4C1]">Home Team</p>
-              </div>
-              <div className="order-1 shrink-0 sm:order-2">
-                <TeamCrest team={match.homeTeam} size="lg" />
-              </div>
-            </div>
-
-            {/* Score Box */}
-            <div className="mx-auto flex shrink-0 flex-col items-center justify-center rounded-2xl border border-white/15 bg-black/25 px-5 py-2.5 sm:px-6 sm:py-3">
-              <span className="whitespace-nowrap text-3xl font-extrabold tracking-widest text-[#EAE0CF] sm:text-4xl">
-                {match.homeScore ?? 0} <span className="text-[#94B4C1]">–</span> {match.awayScore ?? 0}
-              </span>
-              <span className="mt-0.5 text-[10px] font-semibold uppercase tracking-widest text-[#94B4C1]">
-                {isLive ? 'Live Score' : isFinished ? 'Final Score' : 'Score'}
-              </span>
-            </div>
-
-            {/* Away Team */}
-            <div className="flex min-w-0 items-center justify-center gap-3 sm:justify-start sm:text-left">
-              <div className="shrink-0">
-                <TeamCrest team={match.awayTeam} size="lg" />
-              </div>
-              <div className="min-w-0">
-                <p className="break-words text-base font-bold tracking-tight text-white sm:text-xl">
-                  {match.awayTeam?.name || 'Away Club'}
-                </p>
-                <p className="text-[11px] text-[#94B4C1]">Away Team</p>
-              </div>
-            </div>
-          </div>
-
-          {isFinished && (
-            <div className="flex flex-wrap items-center justify-center gap-2.5 text-center">
-              <span className="inline-flex items-center gap-2 rounded-full border border-[#EAE0CF]/35 bg-[#EAE0CF]/15 px-4 py-1 text-xs font-semibold text-[#EAE0CF]">
-                {winnerName ? `Full Time · Winner: ${winnerName}` : 'Full Time · Match Drawn'}
-              </span>
-              {match.stage === 'GROUP' && match.tournament?.id && (
-                <Link
-                  to={`/dashboard/tournaments/${match.tournament.id}`}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#EAE0CF] px-3.5 py-1 text-xs font-bold text-[#213448] transition hover:bg-white"
-                >
-                  View Standings &amp; Knockout Bracket &rarr;
-                </Link>
-              )}
-            </div>
-          )}
-        </div>
-      </section>
+    <div className="min-w-0 space-y-6">
+      {/* Redesigned Athleets x 1337 Match Board */}
+      <MatchBoard
+        match={match}
+        allTournaments={allTournaments}
+        backToMatchesUrl={backToMatchesUrl}
+        onRefresh={loadMatch}
+      />
 
       {/* Alerts */}
       {actionError && (
@@ -389,12 +398,30 @@ export function MatchCenter() {
           {actionError}
         </div>
       )}
+      {propagationWarning && (
+        <div
+          role="alert"
+          data-testid="propagation-warning-banner"
+          className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950"
+        >
+          {propagationWarning}
+        </div>
+      )}
       {actionSuccess && (
         <div
           role="status"
           className="rounded-xl border border-[#94B4C1] bg-[#EAE0CF]/45 px-4 py-3 text-sm font-semibold text-[#213448]"
         >
-          {actionSuccess}
+          <p>{actionSuccess}</p>
+          {downstreamSummary.length > 0 && (
+            <ul className="mt-1.5 space-y-0.5 text-xs font-medium text-[#547792]">
+              {downstreamSummary.map((d) => (
+                <li key={d.id}>
+                  • {d.stageLabel}: {d.homeTeam?.name || 'Home'} vs {d.awayTeam?.name || 'Away'}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
 
@@ -412,7 +439,7 @@ export function MatchCenter() {
                   : isLive
                     ? 'Match In Progress — Live Event Controls'
                     : isFinished
-                      ? 'Match Finished — Post-Match Event Corrections Available'
+                      ? 'Match Finished — Result & Event Corrections'
                       : `Match Status: ${match.status}`}
               </h3>
               <p className="mt-0.5 text-xs text-[#547792]">
@@ -423,7 +450,7 @@ export function MatchCenter() {
                   : isLive
                     ? 'Every goal event recalculates the score automatically. Click Finish Match when full-time is reached.'
                     : isFinished
-                      ? 'This match remains FINISHED. You can still edit or delete recorded events in the timeline below to correct scores, standings, and statistics.'
+                      ? 'This match remains FINISHED. Use Edit Result to adjust the official final score (including forfeit decisions) without altering recorded events, or edit recorded events in the timeline below.'
                       : 'Event entry is disabled for cancelled matches.'}
               </p>
               {isScheduled && !isTournamentInProgress && (
@@ -437,7 +464,7 @@ export function MatchCenter() {
                   </span>
                   {match.tournament?.id && (
                     <Link
-                      to={`/dashboard/tournaments/${match.tournament.id}`}
+                      to={buildTournamentUrl(match.tournament)}
                       className="font-bold text-[#213448] underline underline-offset-2 hover:text-[#547792]"
                     >
                       Open Tournament Lifecycle &rarr;
@@ -500,6 +527,18 @@ export function MatchCenter() {
                     Finish Match
                   </Button>
                 </>
+              )}
+
+              {isFinished && (
+                <Button
+                  size="sm"
+                  data-testid="edit-finished-result-btn"
+                  disabled={actionLoading}
+                  onClick={openEditResultDialog}
+                  className="sm:!w-auto"
+                >
+                  Edit Result
+                </Button>
               )}
             </div>
           </div>
@@ -770,6 +809,17 @@ export function MatchCenter() {
           </div>
         </div>
       )}
+
+      {/* Edit Finished Match Result Modal (Score + Goal Events + Knockout Impact) */}
+      <EditFinishedResultModal
+        open={editResultOpen && isFinished && canManage}
+        match={match}
+        loading={actionLoading}
+        onClose={() => {
+          if (!actionLoading) setEditResultOpen(false);
+        }}
+        onSubmit={handleSaveFinishedResult}
+      />
     </div>
   );
 }

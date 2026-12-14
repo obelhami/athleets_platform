@@ -8,6 +8,7 @@ import {
 } from '../../utils/knockoutBracket';
 import {
   formatMatchKickoff,
+  getFinishedMatchWeightClasses,
   getMatchDisplayStatus,
   getMatchStatusBadge,
 } from '../../utils/matchSchedule';
@@ -80,9 +81,18 @@ function PersistedBracketMatchCard({
   const homeName = match.homeTeam?.name || 'TBD';
   const awayName = match.awayTeam?.name || 'TBD';
   const winnerId = resolveMatchWinnerId(match);
-  const homeWon = Boolean(winnerId && homeId && winnerId === homeId);
-  const awayWon = Boolean(winnerId && awayId && winnerId === awayId);
-  const isDrawFinished = isFinished && !winnerId;
+  const {
+    homeWon,
+    awayWon,
+    isDraw: isDrawFinished,
+    homeNameClass,
+    awayNameClass,
+    homeScoreClass,
+    awayScoreClass,
+  } = getFinishedMatchWeightClasses(match, {
+    defaultNameClass: 'font-bold',
+    defaultScoreClass: 'font-extrabold',
+  });
   const involvesMyTeam = Boolean(myTeamId && (homeId === myTeamId || awayId === myTeamId));
   const showLegTag = Number(bracketLegs) === 2 || Number(match.legNumber) > 1;
   const isFinal = Boolean(roundMeta?.isFinal || match.stage === 'FINAL');
@@ -183,6 +193,8 @@ function PersistedBracketMatchCard({
             name: homeName,
             logoUrl: match.homeTeam?.logoUrl || null,
             score: showScore ? match.homeScore : null,
+            nameClass: homeNameClass,
+            scoreClass: homeScoreClass,
             isWinner: homeWon,
             isLoser: Boolean(winnerId && !homeWon),
             isMyTeam: Boolean(myTeamId && homeId === myTeamId),
@@ -193,6 +205,8 @@ function PersistedBracketMatchCard({
             name: awayName,
             logoUrl: match.awayTeam?.logoUrl || null,
             score: showScore ? match.awayScore : null,
+            nameClass: awayNameClass,
+            scoreClass: awayScoreClass,
             isWinner: awayWon,
             isLoser: Boolean(winnerId && !awayWon),
             isMyTeam: Boolean(myTeamId && awayId === myTeamId),
@@ -229,12 +243,8 @@ function PersistedBracketMatchCard({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
                   <p
-                    className={`truncate text-xs sm:text-[13px] ${
-                      row.isWinner
-                        ? 'font-extrabold text-[#213448]'
-                        : row.isLoser
-                          ? 'font-medium text-slate-400'
-                          : 'font-bold text-[#213448]'
+                    className={`truncate text-xs sm:text-[13px] ${row.nameClass} ${
+                      row.isLoser ? 'text-slate-400' : 'text-[#213448]'
                     }`}
                   >
                     {row.name}
@@ -269,7 +279,9 @@ function PersistedBracketMatchCard({
             </div>
 
             <div
-              className={`flex h-7 min-w-[30px] shrink-0 items-center justify-center rounded-lg px-2 text-xs font-extrabold tabular-nums ${
+              className={`flex h-7 min-w-[30px] shrink-0 items-center justify-center rounded-lg px-2 text-xs tabular-nums ${
+                row.score !== null ? row.scoreClass : 'font-bold'
+              } ${
                 row.score !== null
                   ? row.isWinner
                     ? 'bg-[#213448] text-[#EAE0CF] shadow-2xs'
@@ -436,9 +448,8 @@ function ProjectedBracketMatchCard({ slot, roundMeta, myTeamId = '' }) {
                 {q ? (
                   <>
                     <TeamCrest
-                      name={q.team?.name || 'Club'}
-                      logoUrl={q.team?.logoUrl || null}
-                      size="xs"
+                      team={q.team || { name: 'Club', logoUrl: null }}
+                      size="sm"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
@@ -652,113 +663,48 @@ export function KnockoutBracketTab({
       data-knockout-mode={mode}
     >
       {/* Broadcast Knockout Header */}
-      <section className="relative overflow-hidden rounded-2xl border border-[#213448]/15 bg-gradient-to-br from-[#152436] via-[#213448] to-[#2c4660] p-5 text-white shadow-md sm:p-6">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 overflow-hidden opacity-20"
-        >
-          <svg viewBox="0 0 800 220" preserveAspectRatio="none" className="h-full w-full">
-            <path
-              d="M520 35 H590 V105 H520 M590 70 H670 V150 H590 M670 110 H760"
-              fill="none"
-              stroke="#EAE0CF"
-              strokeWidth="2"
-            />
-            <circle cx="760" cy="110" r="8" fill="#EAE0CF" />
-          </svg>
-        </div>
-
-        <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center rounded-full border border-[#EAE0CF]/40 bg-[#EAE0CF]/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-widest text-[#EAE0CF]">
-                Knockout Stage
-              </span>
-              {isCalculatedMode && (
-                <span
-                  data-testid="knockout-auto-qualified-badge"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/50 bg-emerald-400/20 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-200"
-                >
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" />
-                  Group Stage Completed · {projected.qualifiedTeams.length} Qualified
-                </span>
-              )}
-              <span className="inline-flex items-center rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[10px] font-bold text-[#94B4C1]">
-                {Number(tournament?.bracketLegs) === 2 ? 'Two-Leg Ties' : 'Single-Leg Knockout'}
-              </span>
-              {qualificationConfig.valid && (
-                <span className="inline-flex items-center rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[10px] font-bold text-[#EAE0CF]">
-                  Top {qualificationConfig.perGroup} / Group
-                </span>
-              )}
-            </div>
-
-            <h3 className="text-xl font-extrabold tracking-tight text-white sm:text-2xl">
-              {tournament?.name} — Road to the Final
+      {/* Clean Knockout Header Bar */}
+      <section className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-base font-bold tracking-tight text-[#213448] sm:text-lg">
+              Knockout Stage
             </h3>
-            <p className="max-w-2xl text-xs leading-relaxed text-[#94B4C1] sm:text-sm">
-              {isPersistedMode
-                ? 'Official elimination bracket rendered strictly from persisted tournament knockout fixtures. Click any fixture to open the live Match Center.'
-                : isCalculatedMode
-                  ? 'All Group Stage matches are finished. Qualified clubs and cross-group knockout matchups are calculated automatically from final group standings.'
-                  : 'Once every Group Stage match is finished, qualified teams and the knockout bracket appear here automatically.'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {embedded && onOpenFullKnockout && (
-              <button
-                type="button"
-                onClick={onOpenFullKnockout}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#EAE0CF] px-3.5 py-2 text-xs font-extrabold text-[#213448] transition hover:bg-white"
-              >
-                Open Knockout Tab &rarr;
-              </button>
+            <span className="rounded-full border border-slate-200 bg-[#F7F9FB] px-2.5 py-0.5 text-[11px] font-medium text-[#547792]">
+              {Number(tournament?.bracketLegs) === 2 ? 'Two-Leg Ties' : 'Single-Leg'}
+            </span>
+            {qualificationConfig.valid && (
+              <span className="rounded-full border border-slate-200 bg-[#F7F9FB] px-2.5 py-0.5 text-[11px] font-medium text-[#547792]">
+                Top {qualificationConfig.perGroup} / Group
+              </span>
             )}
-            <div className="grid shrink-0 grid-cols-3 gap-2 sm:gap-2.5">
-              <div className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-center backdrop-blur-xs">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#94B4C1]">
-                  Rounds
-                </p>
-                <p className="mt-0.5 text-lg font-extrabold tabular-nums text-white">
-                  {activeRounds.length}
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-center backdrop-blur-xs">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#94B4C1]">
-                  {isCalculatedMode ? 'Qualified' : 'Fixtures'}
-                </p>
-                <p className="mt-0.5 text-lg font-extrabold tabular-nums text-[#EAE0CF]">
-                  {isCalculatedMode ? projected.qualifiedTeams.length : persisted.stats.total}
-                </p>
-              </div>
-              <div className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-center backdrop-blur-xs">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#94B4C1]">
-                  {isPersistedMode && persisted.stats.live > 0
-                    ? 'Live Now'
-                    : isCalculatedMode
-                      ? 'Groups'
-                      : 'Finished'}
-                </p>
-                <p
-                  className={`mt-0.5 text-lg font-extrabold tabular-nums ${
-                    isPersistedMode && persisted.stats.live > 0
-                      ? 'text-emerald-300'
-                      : isCalculatedMode
-                        ? 'text-emerald-300'
-                        : 'text-white'
-                  }`}
-                >
-                  {isPersistedMode && persisted.stats.live > 0
-                    ? persisted.stats.live
-                    : isCalculatedMode
-                      ? 'Done'
-                      : persisted.stats.finished}
-                </p>
-              </div>
-            </div>
+            {isCalculatedMode && (
+              <span
+                data-testid="knockout-auto-qualified-badge"
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                {projected.qualifiedTeams.length} Qualified
+              </span>
+            )}
           </div>
+          <p className="mt-0.5 text-xs text-[#547792]">
+            {activeRounds.length} rounds ·{' '}
+            {isCalculatedMode
+              ? `${projected.qualifiedTeams.length} qualified`
+              : `${persisted.stats.total} fixtures (${persisted.stats.finished} finished)`}
+          </p>
         </div>
+
+        {embedded && onOpenFullKnockout && (
+          <button
+            type="button"
+            onClick={onOpenFullKnockout}
+            className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[#213448] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#2c445e]"
+          >
+            Open Full Bracket &rarr;
+          </button>
+        )}
       </section>
 
       {/* Official Final Tournament Top 3 Podium (Champion, Runner-up, Official 3rd Place) */}
@@ -822,9 +768,8 @@ export function KnockoutBracketTab({
                       {q.groupRank}
                     </span>
                     <TeamCrest
-                      name={q.team?.name || 'Club'}
-                      logoUrl={q.team?.logoUrl || null}
-                      size="xs"
+                      team={q.team || { name: 'Club', logoUrl: null }}
+                      size="sm"
                     />
                     <div className="min-w-0">
                       <p className="truncate text-xs font-extrabold text-[#213448]">

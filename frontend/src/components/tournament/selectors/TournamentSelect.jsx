@@ -98,7 +98,7 @@ export function TournamentSelect({
           aria-haspopup="listbox"
           aria-expanded={open}
           onClick={() => setOpen((prev) => !prev)}
-          className="inline-flex min-h-[34px] max-w-[190px] items-center gap-1.5 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-[#EAE0CF] transition hover:bg-white/20 sm:max-w-[220px] sm:px-3"
+          className="inline-flex min-h-[38px] max-w-[180px] items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold text-[#EAE0CF] transition hover:bg-white/20 sm:max-w-[220px]"
         >
           <span className="truncate">{selected?.name || label}</span>
           <svg

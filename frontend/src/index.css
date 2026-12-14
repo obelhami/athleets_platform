@@ -91,6 +91,36 @@ code {
   animation: athleets-tournament-enter 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+@keyframes athleets-tab-panel-in {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.athleets-tab-panel {
+  animation: athleets-tab-panel-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes athleets-hero-in {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.athleets-hero-in {
+  animation: athleets-hero-in 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .athleets-float {
   animation: athleets-float 9s ease-in-out infinite;
   will-change: transform;
@@ -282,7 +312,10 @@ code {
   .athleets-float-reverse,
   .athleets-pass-path,
   .athleets-pulse-soft,
-  .athleets-track-slide {
+  .athleets-track-slide,
+  .athleets-tournament-enter,
+  .athleets-tab-panel,
+  .athleets-hero-in {
     animation: none !important;
   }
 

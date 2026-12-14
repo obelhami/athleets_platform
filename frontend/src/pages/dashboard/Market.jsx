@@ -6,6 +6,7 @@ import { activateMarket, getMarketStatus, getTournaments } from '../../services/
 import { useToast } from '../../context/ToastContext';
 import { ROLES } from '../../utils/permissions';
 import { getStatusBadgeStyle } from '../../utils/tournamentTheme';
+import { buildTournamentUrl } from '../../utils/tournamentRoutes';
 
 const DURATION_PRESETS = [
   { id: '15m', label: '15 Min', days: 0, hours: 0, minutes: 15 },
@@ -377,7 +378,7 @@ export function Market() {
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             {selectedTournament && (
               <Link
-                to={`/dashboard/tournaments/${selectedTournament.id}`}
+                to={buildTournamentUrl(selectedTournament, '', tournaments)}
                 className="inline-flex min-h-[36px] items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#213448] transition hover:border-[#94B4C1] hover:bg-slate-50"
               >
                 Open Tournament &rarr;
@@ -475,7 +476,7 @@ export function Market() {
           </p>
           <div className="mt-4">
             <Link
-              to="/dashboard/tournaments"
+              to="/tournaments"
               className="inline-flex min-h-[40px] items-center justify-center rounded-xl bg-[#213448] px-4 py-2 text-xs font-bold text-[#EAE0CF] hover:bg-[#547792]"
             >
               Go to Tournaments &rarr;
@@ -514,9 +515,9 @@ export function Market() {
 
           <div className="space-y-6 p-5 sm:p-7">
             {/* Live Countdown Grid */}
-            <div className="rounded-2xl border border-[#213448]/15 bg-gradient-to-br from-[#213448] to-[#2c4761] p-5 text-white shadow-inner sm:p-6">
+            <div className="rounded-2xl bg-[#213448] p-5 text-white sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] font-bold uppercase tracking-widest text-[#94B4C1]">
+                <p className="text-xs font-medium text-[#94B4C1]">
                   Time Remaining — {selectedTournament?.name}
                 </p>
                 <p className="text-xs font-semibold text-[#EAE0CF]">
@@ -536,12 +537,12 @@ export function Market() {
                 ].map((unit) => (
                   <div
                     key={unit.label}
-                    className="rounded-xl border border-white/15 bg-white/10 px-3 py-4 text-center backdrop-blur-xs"
+                    className="rounded-xl border border-white/10 bg-white/[0.06] px-3 py-4 text-center"
                   >
-                    <p className="font-mono text-3xl font-black tracking-tight text-[#EAE0CF] sm:text-4xl">
+                    <p className="font-mono text-3xl font-bold tracking-tight text-[#EAE0CF] sm:text-4xl">
                       {unit.value}
                     </p>
-                    <p className="mt-1 text-[10px] font-bold uppercase tracking-widest text-[#94B4C1]">
+                    <p className="mt-1 text-[11px] font-medium text-[#94B4C1]">
                       {unit.label}
                     </p>
                   </div>
@@ -549,13 +550,13 @@ export function Market() {
               </div>
 
               <div className="mt-5 space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] font-semibold text-[#94B4C1]">
+                <div className="flex items-center justify-between text-xs text-[#94B4C1]">
                   <span>Session Progress</span>
                   <span className="text-[#EAE0CF]">{elapsedPct}% elapsed</span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#94B4C1] to-[#EAE0CF] transition-all duration-700"
+                    className="h-full rounded-full bg-[#EAE0CF] transition-all duration-700"
                     style={{ width: `${elapsedPct}%` }}
                   />
                 </div>

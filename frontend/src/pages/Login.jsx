@@ -86,7 +86,12 @@ export function Login() {
       setPassword('');
       const from = location.state?.from;
       const safeDestination =
-        typeof from === 'string' && from.startsWith('/dashboard') ? from : '/dashboard';
+        typeof from === 'string' &&
+          (from.startsWith('/dashboard') ||
+            from.startsWith('/tournaments') ||
+            from.startsWith('/tournament/'))
+          ? from
+          : '/dashboard';
       navigate(safeDestination, { replace: true });
     } catch (err) {
       setError(err.message);
@@ -111,7 +116,7 @@ export function Login() {
       const data = await forgotPassword(trimmedEmail);
       setForgotMessage(
         data?.message ||
-          'If an account exists with this email, you will receive a password reset link.'
+        'If an account exists with this email, you will receive a password reset link.'
       );
     } catch (err) {
       setForgotError(err.message);

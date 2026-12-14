@@ -12,6 +12,7 @@ import {
   dispatchInvitesUpdated,
   INVITES_UPDATED_EVENT,
 } from '../../components/NotificationBell';
+import { buildTournamentUrl } from '../../utils/tournamentRoutes';
 
 const INVITE_STATUS_BADGES = {
   PENDING: 'border-amber-300 bg-amber-50 text-amber-800',
@@ -187,7 +188,7 @@ export function Invites() {
                     <p className="break-words text-xs text-[#547792]">
                       {invite.tournament?.id ? (
                         <Link
-                          to={`/dashboard/tournaments/${invite.tournament.id}`}
+                          to={buildTournamentUrl(invite.tournament)}
                           className="font-semibold text-[#213448] underline-offset-2 hover:underline"
                         >
                           {invite.tournament.name}

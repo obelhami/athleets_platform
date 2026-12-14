@@ -3,6 +3,7 @@ import { Home } from './pages/Home';
 import { Login } from './pages/Login';
 import { Signup } from './pages/Signup';
 import { SetPassword } from './pages/SetPassword';
+import { GuestRoute } from './components/GuestRoute';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { DashboardLayout } from './components/DashboardLayout';
 import { TournamentLayout } from './components/TournamentLayout';
@@ -21,10 +22,13 @@ export function App() {
   return (
     <BrowserRouter>
       <Routes>
-        {/* Public routes */}
+        {/* Public & guest-only auth routes */}
         <Route path="/" element={<Home />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
+        <Route element={<GuestRoute />}>
+          <Route path="/login" element={<Login />} />
+          <Route path="/signin" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+        </Route>
         <Route path="/activate-account" element={<SetPassword />} />
         <Route path="/set-password" element={<SetPassword />} />
 
@@ -32,15 +36,35 @@ export function App() {
         <Route element={<ProtectedRoute />}>
           {/* Independent full-screen Tournament environment (NO DashboardLayout or sidebar) */}
           <Route
-            path="/dashboard/tournaments/:tournamentId"
             element={
               <ProtectedRoute allowedRoles={[ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER]}>
                 <TournamentLayout />
               </ProtectedRoute>
             }
           >
-            <Route index element={<TournamentDetail />} />
+            <Route path="/tournaments/:slug" element={<TournamentDetail />} />
+            <Route path="/tournaments/:slug/:section" element={<TournamentDetail />} />
+            <Route path="/tournaments/:slug/*" element={<TournamentDetail />} />
+            {/* Backward-compatible legacy URL redirects (UUID or old prefix -> /tournaments/:slug) */}
+            <Route path="/tournament/:slug" element={<TournamentDetail />} />
+            <Route path="/tournament/:slug/:section" element={<TournamentDetail />} />
+            <Route path="/dashboard/tournaments/:slug" element={<TournamentDetail />} />
+            <Route path="/dashboard/tournaments/:slug/:section" element={<TournamentDetail />} />
           </Route>
+
+          {/* Clean top-level /tournaments listing inside DashboardLayout */}
+          <Route
+            path="/tournaments"
+            element={
+              <ProtectedRoute allowedRoles={[ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER]}>
+                <DashboardLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<Tournaments />} />
+          </Route>
+
+          <Route path="/tournament" element={<Navigate to="/tournaments" replace />} />
 
           {/* Standard Dashboard environment */}
           <Route path="/dashboard" element={<DashboardLayout />}>
@@ -61,14 +85,7 @@ export function App() {
                 </ProtectedRoute>
               }
             />
-            <Route
-              path="tournaments"
-              element={
-                <ProtectedRoute allowedRoles={[ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER]}>
-                  <Tournaments />
-                </ProtectedRoute>
-              }
-            />
+            <Route path="tournaments" element={<Navigate to="/tournaments" replace />} />
             <Route
               path="matches"
               element={

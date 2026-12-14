@@ -7,6 +7,7 @@ import {
 } from '../../utils/knockoutBracket';
 import {
   formatMatchKickoff,
+  getFinishedMatchWeightClasses,
   getMatchDisplayStatus,
   getMatchStatusBadge,
 } from '../../utils/matchSchedule';
@@ -502,6 +503,8 @@ export function KnockoutClassificationsPanel({ persisted }) {
                       const badge = getMatchStatusBadge(displayStatus);
                       const kickoff = formatMatchKickoff(match.scheduledAt);
                       const winner = resolveMatchWinnerTeam(match);
+                      const { homeNameClass, awayNameClass, homeScoreClass, awayScoreClass } =
+                        getFinishedMatchWeightClasses(match);
                       const showScore =
                         (displayStatus === 'LIVE' || displayStatus === 'FINISHED') &&
                         match.homeScore !== null &&
@@ -520,17 +523,29 @@ export function KnockoutClassificationsPanel({ persisted }) {
                           <td className="px-2 py-2.5">
                             <Link
                               to={`/dashboard/matches/${match.id}`}
-                              className="flex items-center gap-2 font-bold text-[#213448] hover:text-[#547792]"
+                              className="flex items-center gap-2 text-[#213448] hover:text-[#547792]"
                             >
                               <TeamCrest team={match.homeTeam} size="xs" />
-                              <span className="truncate">{match.homeTeam?.name || 'TBD'}</span>
+                              <span className={`truncate ${homeNameClass}`}>
+                                {match.homeTeam?.name || 'TBD'}
+                              </span>
                               <span className="text-[10px] font-semibold text-[#547792]">vs</span>
                               <TeamCrest team={match.awayTeam} size="xs" />
-                              <span className="truncate">{match.awayTeam?.name || 'TBD'}</span>
+                              <span className={`truncate ${awayNameClass}`}>
+                                {match.awayTeam?.name || 'TBD'}
+                              </span>
                             </Link>
                           </td>
-                          <td className="whitespace-nowrap px-2 py-2.5 text-center font-black tabular-nums text-[#213448]">
-                            {showScore ? `${match.homeScore} – ${match.awayScore}` : '—'}
+                          <td className="whitespace-nowrap px-2 py-2.5 text-center tabular-nums text-[#213448]">
+                            {showScore ? (
+                              <span className="inline-flex items-center gap-1">
+                                <span className={homeScoreClass}>{match.homeScore}</span>
+                                <span className="font-normal opacity-80">–</span>
+                                <span className={awayScoreClass}>{match.awayScore}</span>
+                              </span>
+                            ) : (
+                              '—'
+                            )}
                           </td>
                           <td className="whitespace-nowrap px-2 py-2.5">
                             {winner ? (

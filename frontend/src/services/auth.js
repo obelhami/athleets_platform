@@ -401,6 +401,13 @@ export async function finishMatch(matchId) {
   });
 }
 
+export async function updateFinishedMatchResult(matchId, payload) {
+  return request(`/api/matches/${encodeURIComponent(matchId)}/result`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function getTournamentStatistics(tournamentId) {
   return request(`/api/tournaments/${encodeURIComponent(tournamentId)}/statistics`, {
     method: 'GET',

@@ -13,6 +13,7 @@ import {
   getStatusBadgeStyle,
   getTournamentTheme,
 } from '../../utils/tournamentTheme';
+import { buildTournamentUrl } from '../../utils/tournamentRoutes';
 
 const CAMPUSES = ['Khouribga', 'Benguerir', 'Tetouan', 'Rabat'];
 
@@ -223,16 +224,16 @@ export function Tournaments() {
   const previewMaxGroups = Number(form.teamCount) || 128;
   const previewGroupNames =
     form.format === 'GROUPS' &&
-    Number.isInteger(previewGroupCount) &&
-    previewGroupCount >= 2 &&
-    previewGroupCount <= previewMaxGroups
+      Number.isInteger(previewGroupCount) &&
+      previewGroupCount >= 2 &&
+      previewGroupCount <= previewMaxGroups
       ? buildAutoGroupNames(previewGroupCount)
       : [];
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       {/* Clean Page Header */}
-      <section className="flex flex-col gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+      <section className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
         <div className="min-w-0 space-y-1">
           <h2 className="text-xl font-bold tracking-tight text-[#213448] sm:text-2xl">
             {isSuperUser ? 'All Campus Competitions' : `${user.campus || 'Campus'} Competitions`}
@@ -289,7 +290,7 @@ export function Tournaments() {
               </p>
             </div>
             <Link
-              to={`/dashboard/tournaments/${createdTournament.id}`}
+              to={buildTournamentUrl(createdTournament, '', tournaments)}
               className="inline-flex min-h-[38px] shrink-0 items-center justify-center rounded-lg bg-[#213448] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#547792]"
             >
               {createdTournament.format === 'LIGA'
@@ -574,8 +575,8 @@ export function Tournaments() {
       )}
 
       {/* Format Filter Pills + Tournament Grid */}
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0 space-y-4">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2">
             {[
               { id: 'ALL', label: `All (${tournaments.length})` },
@@ -592,11 +593,10 @@ export function Tournaments() {
                 key={pill.id}
                 type="button"
                 onClick={() => setFormatFilter(pill.id)}
-                className={`min-h-[36px] rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                  formatFilter === pill.id
-                    ? 'bg-[#213448] text-[#EAE0CF]'
-                    : 'border border-slate-200 bg-white text-[#547792] hover:border-[#94B4C1] hover:text-[#213448]'
-                }`}
+                className={`min-h-[36px] rounded-full px-3.5 py-1.5 text-xs font-bold transition ${formatFilter === pill.id
+                  ? 'bg-[#213448] text-[#EAE0CF]'
+                  : 'border border-slate-200 bg-white text-[#547792] hover:border-[#94B4C1] hover:text-[#213448]'
+                  }`}
               >
                 {pill.label}
               </button>
@@ -615,11 +615,10 @@ export function Tournaments() {
                 key={pill.id}
                 type="button"
                 onClick={() => setStatusFilter(pill.id)}
-                className={`min-h-[32px] rounded-full px-3 py-1 text-[11px] font-bold transition ${
-                  statusFilter === pill.id
-                    ? 'bg-[#547792] text-white'
-                    : 'border border-slate-200 bg-white text-[#547792] hover:border-[#94B4C1] hover:text-[#213448]'
-                }`}
+                className={`min-h-[32px] rounded-full px-3 py-1 text-[11px] font-bold transition ${statusFilter === pill.id
+                  ? 'bg-[#547792] text-white'
+                  : 'border border-slate-200 bg-white text-[#547792] hover:border-[#94B4C1] hover:text-[#213448]'
+                  }`}
               >
                 {pill.label}
               </button>
@@ -647,101 +646,56 @@ export function Tournaments() {
               : 'No active football competitions are currently available for your campus.'}
           </div>
         ) : (
-          <div className="grid gap-5 md:grid-cols-2">
+          <div className="grid min-w-0 gap-4 md:grid-cols-2">
             {visibleTournaments.map((item) => {
               const theme = getTournamentTheme(item);
               const statusInfo = getStatusBadgeStyle(item.status);
               const season = deriveSeasonLabel(item.startDate);
               const dbTeams = item._count?.teams ?? 0;
-              const pct = item.teamCount
-                ? Math.min(100, Math.round((dbTeams / item.teamCount) * 100))
-                : 0;
 
               return (
                 <Link
                   key={item.id}
-                  to={`/dashboard/tournaments/${item.id}`}
-                  className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white transition-all hover:border-[#94B4C1] hover:shadow-sm`}
+                  to={buildTournamentUrl(item, '', tournaments)}
+                  className="group flex min-w-0 w-full flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 transition-colors hover:border-[#94B4C1] sm:p-5"
                 >
-                  <div className={`h-1 w-full bg-gradient-to-r ${theme.heroAccentBar}`} />
-
-                  <div className="flex flex-1 flex-col justify-between gap-4 p-5">
-                    <div className="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="shrink-0 rounded-xl border border-slate-200 bg-[#213448] p-1">
-                          <CompetitionCrest themeId={theme.id} className="h-9 w-9" />
-                        </div>
-                        <div className="min-w-0">
-                          <span className="block truncate text-[11px] font-medium text-[#547792]">
-                            {theme.competitionLabel}
-                            {season ? ` · ${season}` : ''}
-                          </span>
-                          <h3 className="mt-0.5 break-words text-base font-bold tracking-tight text-[#213448] sm:text-lg">
-                            {item.name}
-                          </h3>
-                          <p className="text-xs text-[#547792]">{item.campus} Campus</p>
-                        </div>
+                  <div className="flex min-w-0 flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <div className="shrink-0 rounded-xl bg-[#213448] p-1">
+                        <CompetitionCrest themeId={theme.id} className="h-9 w-9" />
                       </div>
-
-                      <span
-                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusInfo.lightClasses}`}
-                      >
-                        {statusInfo.label}
-                      </span>
-                    </div>
-
-                    <div className="space-y-3">
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="text-[#547792]">Club Capacity</span>
-                          <span className="font-semibold text-[#213448]">
-                            {dbTeams} / {item.teamCount} clubs
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                          <div
-                            className={`h-full rounded-full ${theme.progressFill}`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="break-words [overflow-wrap:anywhere] text-base font-bold leading-snug tracking-tight text-[#213448]">
+                          {item.name}
+                        </h3>
+                        <p className="mt-1 break-words text-xs leading-relaxed text-[#547792]">
+                          {item.campus} · {formatCompetitionDate(item.startDate)}
+                          {season ? ` · ${season}` : ''}
+                        </p>
                       </div>
-
-                      <dl className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 text-xs">
-                        <div>
-                          <dt className="text-[#547792]">Squad Rules</dt>
-                          <dd className="font-semibold text-[#213448]">
-                            {item.minPlayersPerTeam}–{item.maxPlayersPerTeam} players
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-[#547792]">Kickoff</dt>
-                          <dd className="font-semibold text-[#213448]">
-                            {formatCompetitionDate(item.startDate)}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-[#547792]">Structure</dt>
-                          <dd className="font-semibold text-[#213448]">
-                            {item.format === 'GROUPS'
-                              ? `${item.groupCount || '—'} Groups · Top ${item.qualifiersCount}`
-                              : `League · ${item.leagueLegs} Leg${item.leagueLegs > 1 ? 's' : ''}`}
-                          </dd>
-                        </div>
-                        <div className="min-w-0">
-                          <dt className="text-[#547792]">Coordinator</dt>
-                          <dd className="truncate font-semibold text-[#213448]">
-                            {item.bds ? `${item.bds.firstName} ${item.bds.lastName}` : '—'}
-                          </dd>
-                        </div>
-                      </dl>
                     </div>
 
-                    <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs font-semibold text-[#213448]">
-                      <span>{canCreate ? 'Manage competition' : 'Open tournament'}</span>
-                      <span className="text-[#547792] transition-transform group-hover:translate-x-1">
-                        &rarr;
-                      </span>
-                    </div>
+                    <span
+                      className={`w-fit shrink-0 self-start rounded-full border px-2.5 py-0.5 text-[11px] font-semibold sm:self-auto ${statusInfo.lightClasses}`}
+                    >
+                      {statusInfo.label}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5 text-xs text-[#547792]">
+                    <span className="min-w-0 leading-relaxed">
+                      <strong className="font-semibold text-[#213448]">
+                        {dbTeams}/{item.teamCount}
+                      </strong>{' '}
+                      clubs · {item.minPlayersPerTeam}–{item.maxPlayersPerTeam} players ·{' '}
+                      {item.format === 'GROUPS'
+                        ? `${item.groupCount || '—'} Groups (Top ${item.qualifiersCount})`
+                        : `League (${item.leagueLegs} leg${item.leagueLegs > 1 ? 's' : ''})`}
+                    </span>
+
+                    <span className="shrink-0 font-semibold text-[#213448] transition-transform group-hover:translate-x-0.5">
+                      Open &rarr;
+                    </span>
                   </div>
                 </Link>
               );

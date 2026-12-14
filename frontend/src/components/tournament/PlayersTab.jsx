@@ -170,16 +170,12 @@ export function PlayersTab({
 
   return (
     <div className="space-y-6">
-      {/* Filter & Directory Controls */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-6">
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-5">
         <div className="flex flex-col gap-4 border-b border-slate-100 pb-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
-                Competition Roster
-              </p>
-              <h3 className="mt-0.5 text-lg font-extrabold tracking-tight text-[#213448]">
-                Tournament Players ({filteredEntries.length})
+              <h3 className="text-lg font-bold tracking-tight text-[#213448]">
+                Players ({filteredEntries.length})
               </h3>
             </div>
 
@@ -280,7 +276,7 @@ export function PlayersTab({
           </div>
         ) : (
           /* Collectible Football Player Cards Grid (Mobile through Desktop) */
-          <div className="mt-5 grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="mt-5 grid justify-items-center gap-6 sm:grid-cols-2 sm:justify-items-stretch lg:grid-cols-3 xl:grid-cols-4">
             {filteredEntries.map((entry) => {
               const p = entry.user;
               const fullName = p

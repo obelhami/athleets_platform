@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Button } from '../Button';
 import { Input } from '../Input';
 import {
+  ROLES,
   canAssignCaptain,
   canCreateGroups,
   canCreateTeams,
@@ -135,8 +136,14 @@ export function ManagementTab({
   const isOrganizer = isTournamentOrganizer(user.role);
   const allowCreateTeams = canCreateTeams(user.role);
   const allowCreateGroups = canCreateGroups(user.role) && !isLeague;
-  const allowAssignCaptain = canAssignCaptain(user.role);
+  const allowAssignCaptain =
+    canAssignCaptain(user.role) &&
+    (user.role === ROLES.SUPER_USER ||
+      (user.role === ROLES.BDS &&
+        tournament?.bdsId === user.id &&
+        tournament?.campus === user.campus));
   const allowConfig = canManageTournamentConfig(user.role);
+  const isCancelledTournament = tournament?.status === 'CANCELLED';
 
   const captainTargetTeam = teams.find((t) => t.id === captainTeamId) || null;
   const currentCaptain = getTeamCaptainMember(captainTargetTeam);
@@ -158,15 +165,8 @@ export function ManagementTab({
   );
 
   const captainCandidates = useMemo(
-    () =>
-      buildCaptainCandidatesForTeam(
-        captainTargetTeam,
-        teams,
-        tournament?.campus,
-        eligiblePlayers,
-        tournament?.maxPlayersPerTeam
-      ),
-    [captainTargetTeam, teams, tournament?.campus, eligiblePlayers, tournament?.maxPlayersPerTeam]
+    () => buildCaptainCandidatesForTeam(captainTargetTeam, tournament?.campus),
+    [captainTargetTeam, tournament?.campus]
   );
 
   const selectedCaptainPlayer = useMemo(
@@ -562,33 +562,41 @@ export function ManagementTab({
 
                   <PlayerSelect
                     id="mgmt-captain-player-select"
-                    label="Select Eligible Player"
-                    helperText={`Includes ${captainTargetTeam.name} squad members and unassigned ${tournament.campus} students.`}
+                    label="Select Eligible Team Member"
+                    helperText={`Only existing active members of ${captainTargetTeam.name} can be designated as captain.`}
                     players={captainCandidates}
                     value={captainCandidateId}
                     onChange={(playerId) => {
                       setCaptainCandidateId(playerId);
                       setConfirmingCaptain(false);
                     }}
-                    loading={loadingCaptainTeam || loadingEligiblePlayers}
+                    loading={loadingCaptainTeam}
                     error={eligiblePlayersError}
                     onRetry={onRefreshEligiblePlayers}
-                    disabled={tournament.status !== 'REGISTRATION' || assigningCaptain}
-                    emptyTitle={`No eligible players available for ${tournament.campus}`}
-                    emptyDescription="All active students from this campus are already assigned to clubs in this tournament or have not logged in yet."
+                    disabled={isCancelledTournament || assigningCaptain}
+                    emptyTitle={`No eligible members in ${captainTargetTeam.name}`}
+                    emptyDescription="Add an eligible player to this team's squad first before assigning or changing its captain."
                   />
 
                   {confirmingCaptain && selectedCaptainPlayer && (
                     <div className="rounded-xl border-2 border-[#547792] bg-[#EAE0CF]/40 p-3.5 text-xs text-[#213448]">
-                      <p className="font-bold uppercase tracking-wider">Confirm Assignment</p>
+                      <p className="font-bold uppercase tracking-wider">
+                        {currentCaptain ? 'Confirm Captain Replacement' : 'Confirm Assignment'}
+                      </p>
                       <p className="mt-1 text-sm">
-                        Assign{' '}
+                        {currentCaptain ? 'Replace current captain with' : 'Assign'}{' '}
                         <strong>
                           {`${selectedCaptainPlayer.firstName || ''} ${selectedCaptainPlayer.lastName || ''}`.trim() ||
                             selectedCaptainPlayer.intraLogin}
                         </strong>{' '}
                         as captain of <strong>{captainTargetTeam.name}</strong>?
                       </p>
+                      {currentCaptain?.user && (
+                        <p className="mt-1 text-xs text-[#547792]">
+                          {currentCaptain.user.firstName} {currentCaptain.user.lastName} will remain
+                          on the squad as a regular player.
+                        </p>
+                      )}
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Button
                           size="sm"
@@ -599,7 +607,11 @@ export function ManagementTab({
                             setConfirmingCaptain(false);
                           }}
                         >
-                          {assigningCaptain ? 'Assigning...' : 'Confirm Assign Captain'}
+                          {assigningCaptain
+                            ? 'Updating...'
+                            : currentCaptain
+                              ? 'Confirm Change Captain'
+                              : 'Confirm Assign Captain'}
                         </Button>
                         <Button
                           size="sm"
@@ -619,12 +631,12 @@ export function ManagementTab({
                       type="button"
                       disabled={
                         !captainCandidateId ||
-                        tournament.status !== 'REGISTRATION' ||
+                        isCancelledTournament ||
                         assigningCaptain
                       }
                       onClick={() => setConfirmingCaptain(true)}
                     >
-                      Review &amp; Assign Captain
+                      {currentCaptain ? 'Review & Change Captain' : 'Review & Assign Captain'}
                     </Button>
                   )}
                 </>
