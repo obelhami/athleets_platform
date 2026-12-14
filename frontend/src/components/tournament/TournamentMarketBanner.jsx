@@ -97,78 +97,56 @@ export function TournamentMarketBanner({ tournament, canManage = false, enabled 
   return (
     <section
       data-testid="tournament-market-banner"
-      className={`rounded-2xl border p-4 shadow-2xs sm:p-5 ${
+      className={`rounded-2xl border px-5 py-3.5 ${
         isOpen
-          ? 'border-emerald-300 bg-gradient-to-r from-[#213448] to-[#2c4761] text-white'
-          : 'border-slate-200 bg-white text-[#213448]'
+          ? 'border-emerald-200 bg-emerald-50/70 text-[#213448]'
+          : 'border-slate-200/80 bg-white text-[#213448]'
       }`}
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <span
+            data-testid="tournament-market-status-pill"
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+              isOpen
+                ? 'border-emerald-300 bg-white text-emerald-700'
+                : 'border-slate-200 bg-[#F7F9FB] text-[#547792]'
+            }`}
+          >
             <span
-              className={`text-[10px] font-bold uppercase tracking-widest ${
-                isOpen ? 'text-[#94B4C1]' : 'text-[#547792]'
+              className={`h-1.5 w-1.5 rounded-full ${
+                isOpen ? 'animate-pulse bg-emerald-500' : 'bg-slate-400'
               }`}
-            >
-              Tournament Market · {tournament.name}
-            </span>
-            <span
-              data-testid="tournament-market-status-pill"
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
-                isOpen
-                  ? 'border-emerald-300 bg-emerald-400 text-[#213448]'
-                  : 'border-slate-200 bg-slate-100 text-[#547792]'
-              }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  isOpen ? 'animate-pulse bg-emerald-900' : 'bg-slate-400'
-                }`}
-              />
-              {loading ? 'Checking...' : isOpen ? 'OPEN' : 'CLOSED'}
-            </span>
-          </div>
+            />
+            {loading ? 'Checking market...' : isOpen ? 'Market Open' : 'Market Closed'}
+          </span>
 
           {isOpen ? (
-            <p className="text-xs text-[#EAE0CF]/90">
-              Opened {formatDateTime(market.activatedAt)} · Closes {formatDateTime(market.closesAt)}
+            <p className="text-xs text-[#213448]">
+              Closes {formatDateTime(market.closesAt)}
+              <span className="mx-1.5 text-[#547792]">·</span>
+              <span
+                data-testid="tournament-market-countdown"
+                className="font-mono font-semibold"
+              >
+                {formatRemaining(remainingMs)} left
+              </span>
             </p>
           ) : (
             <p className="text-xs text-[#547792]">
-              No market session is currently open for {tournament.name}.
+              Transfer window is closed for {tournament.name}.
             </p>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {isOpen && (
-            <div className="rounded-xl border border-white/15 bg-white/10 px-3.5 py-2 text-right">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#94B4C1]">
-                Time Remaining
-              </p>
-              <p
-                data-testid="tournament-market-countdown"
-                className="font-mono text-sm font-black tracking-tight text-[#EAE0CF]"
-              >
-                {formatRemaining(remainingMs)}
-              </p>
-            </div>
-          )}
-
-          {canManage && (
-            <Link
-              to={`/dashboard/market?tournamentId=${encodeURIComponent(tournament.id)}`}
-              className={`inline-flex min-h-[38px] items-center justify-center rounded-xl px-4 py-2 text-xs font-extrabold transition ${
-                isOpen
-                  ? 'bg-[#EAE0CF] text-[#213448] hover:bg-white'
-                  : 'bg-[#213448] text-[#EAE0CF] hover:bg-[#547792]'
-              }`}
-            >
-              Manage Market &rarr;
-            </Link>
-          )}
-        </div>
+        {canManage && (
+          <Link
+            to={`/dashboard/market?tournamentId=${encodeURIComponent(tournament.id)}`}
+            className="inline-flex w-fit shrink-0 items-center text-xs font-semibold text-[#213448] transition-colors hover:text-[#547792]"
+          >
+            Manage Market &rarr;
+          </Link>
+        )}
       </div>
     </section>
   );

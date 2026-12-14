@@ -80,6 +80,35 @@ export function canCaptainManageTeamPlayers(user, team) {
   return isTeamCaptainForUser(team, user);
 }
 
+/**
+ * Team roster additions/management are permitted for:
+ * - SUPER_USER (all tournaments)
+ * - BDS (tournaments they own or on their assigned campus)
+ * - CAPTAIN (their own team only)
+ */
+export function canManageTournamentForUser(user, tournament = null) {
+  if (!user || !tournament) return false;
+  if (user.role === ROLES.SUPER_USER) return true;
+  if (user.role === ROLES.BDS) {
+    return Boolean(user.campus) && tournament.campus === user.campus;
+  }
+  return false;
+}
+
+export function canManageTeamRoster(user, team, tournament = null) {
+  if (!user) return false;
+  if (user.role === ROLES.SUPER_USER) return true;
+  if (user.role === ROLES.BDS) {
+    if (!user.campus) return false;
+    if (!tournament) return true;
+    return tournament.campus === user.campus;
+  }
+  if (user.role === ROLES.PLAYER) {
+    return isTeamCaptainForUser(team, user);
+  }
+  return false;
+}
+
 export function getRoleLabel(role) {
   return ROLE_LABELS[role] || role || 'User';
 }
@@ -110,7 +139,7 @@ export function getDashboardNavItems(role) {
     {
       id: 'tournaments',
       label: 'Tournaments',
-      to: '/dashboard/tournaments',
+      to: '/tournaments',
       end: false,
       roles: [ROLES.SUPER_USER, ROLES.BDS, ROLES.PLAYER],
     },

@@ -96,19 +96,19 @@ export function BDSRequests() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-6">
         <div className="flex flex-col gap-4 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <h2 className="text-lg font-bold tracking-tight text-[#213448]">
               BDS Registration Requests
             </h2>
-            <p className="mt-1 text-sm text-[#547792]">
-              Review campus BDS applications, dispatch 24-hour activation emails, or reject invalid requests.
+            <p className="mt-0.5 text-sm text-[#547792]">
+              Review campus coordinator applications and send 24-hour activation invitations.
             </p>
           </div>
-          <div className="w-full sm:w-28">
-            <Button variant="outline" size="sm" onClick={loadRequests} disabled={loading}>
-              Refresh
+          <div className="w-full sm:w-auto">
+            <Button variant="outline" size="sm" className="sm:!w-auto" onClick={loadRequests} disabled={loading}>
+              {loading ? 'Refreshing...' : 'Refresh'}
             </Button>
           </div>
         </div>

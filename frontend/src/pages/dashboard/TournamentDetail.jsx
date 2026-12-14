@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useOutletContext, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import {
   addTeamToGroup,
   addTeamMember,
@@ -7,8 +7,11 @@ import {
   createGroup,
   createMatch,
   createTournamentTeam,
+  deleteMatch,
+  deleteTournamentTeam,
   generateTournamentFixtures,
   getMarketStatus,
+  getTeamLogoAvailability,
   getTeamRoster,
   getTournamentEligiblePlayers,
   getTournamentGroups,
@@ -23,15 +26,25 @@ import {
   sendTeamInvite,
   updateTournamentMarket,
   updateTournamentStatus,
+  updateTournamentTeam,
 } from '../../services/auth';
 import { useToast } from '../../context/ToastContext';
 import { buildAutoGroupNames } from '../../utils/groupNames';
 import {
+  canManageTournamentForUser,
   findCaptainTeamForUser,
+  findPlayerTeamForUser,
   isTournamentOrganizer,
   ROLES,
 } from '../../utils/permissions';
 import { getTournamentTheme } from '../../utils/tournamentTheme';
+import {
+  buildTournamentUrl,
+  getTournamentSlug,
+  isUuid,
+  resolveTabFromUrlSection,
+  resolveTournamentFromParam,
+} from '../../utils/tournamentRoutes';
 import { buildTournamentPlayerCardMeta } from '../../utils/playerCardClassification';
 import { TournamentHeader } from '../../components/tournament/TournamentHeader';
 import { OverviewTab } from '../../components/tournament/OverviewTab';
@@ -51,8 +64,12 @@ import {
 import { ManagementTab } from '../../components/tournament/ManagementTab';
 import { PlayerProfileModal } from '../../components/tournament/TournamentVisuals';
 import { AssignCaptainModal } from '../../components/tournament/selectors/AssignCaptainModal';
+import { ConfirmDeleteMatchModal } from '../../components/tournament/ConfirmDeleteMatchModal';
+import { ConfirmDeleteTeamModal } from '../../components/tournament/ConfirmDeleteTeamModal';
 import { ConfirmRemoveFromGroupModal } from '../../components/tournament/ConfirmRemoveFromGroupModal';
+import { EditTeamModal } from '../../components/tournament/EditTeamModal';
 import { TournamentStatisticsPanel } from '../../components/tournament/TournamentStatisticsPanel';
+import { StandingsTab } from '../../components/tournament/StandingsTab';
 import { PlayerTournamentView } from '../../components/tournament/player/PlayerTournamentView';
 
 const KNOWN_TEAMS_STORAGE_PREFIX = 'athleets_known_teams:';
@@ -136,22 +153,188 @@ function getInitialMatchForm(format) {
 }
 
 export function TournamentDetail() {
-  const { tournamentId } = useParams();
+  const { slug, '*': extraWildcard, section: sectionParam } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const { user } = useOutletContext();
 
-  if (user?.role === ROLES.PLAYER) {
-    return <PlayerTournamentView tournamentId={tournamentId} user={user} />;
+  const [allTournaments, setAllTournaments] = useState([]);
+  const [resolving, setResolving] = useState(true);
+  const [resolveError, setResolveError] = useState('');
+  const resolvedSlugFetchRef = useRef('');
+
+  const resolvedTournament = useMemo(
+    () => resolveTournamentFromParam(slug, allTournaments),
+    [slug, allTournaments]
+  );
+
+  useEffect(() => {
+    let active = true;
+
+    async function resolveFromDirectory() {
+      // Avoid redundant refetch when slug resolves cleanly or was already queried
+      if (resolvedTournament || resolvedSlugFetchRef.current === slug) {
+        setResolving(false);
+        setResolveError('');
+        return;
+      }
+
+      resolvedSlugFetchRef.current = slug;
+      setResolving(true);
+      setResolveError('');
+      try {
+        const data = await getTournaments();
+        if (!active) return;
+        const list = data?.tournaments || [];
+        setAllTournaments(list);
+      } catch (err) {
+        if (!active) return;
+        setResolveError(err.message || 'Unable to load tournaments directory.');
+      } finally {
+        if (active) setResolving(false);
+      }
+    }
+
+    resolveFromDirectory();
+    return () => {
+      active = false;
+    };
+  }, [slug, resolvedTournament]);
+
+  const canonicalSlug = useMemo(
+    () => (resolvedTournament ? getTournamentSlug(resolvedTournament, allTournaments) : ''),
+    [resolvedTournament, allTournaments]
+  );
+
+  const rawSection = extraWildcard ? `__invalid__/${extraWildcard}` : sectionParam || '';
+  const { tabId: requestedTabId, isValidSyntax: isSectionSyntaxValid } = useMemo(
+    () => resolveTabFromUrlSection(rawSection),
+    [rawSection]
+  );
+
+  // Redirect legacy paths (/tournament/:id, /dashboard/tournaments/:id) or raw UUID slugs cleanly
+  useEffect(() => {
+    if (!resolvedTournament || !canonicalSlug) return;
+    const isLegacyPrefix =
+      location.pathname.startsWith('/dashboard/tournaments/') ||
+      location.pathname.startsWith('/tournament/');
+    const shouldCanonicalize =
+      isLegacyPrefix || isUuid(slug) || String(slug || '') !== canonicalSlug;
+
+    if (!shouldCanonicalize) return;
+
+    const sectionSegment = extraWildcard
+      ? extraWildcard
+      : isSectionSyntaxValid && requestedTabId
+        ? requestedTabId
+        : sectionParam || '';
+    const canonicalPath = buildTournamentUrl(canonicalSlug, sectionSegment, allTournaments);
+    if (canonicalPath && location.pathname !== canonicalPath) {
+      navigate(`${canonicalPath}${location.search || ''}`, { replace: true });
+    }
+  }, [
+    resolvedTournament,
+    canonicalSlug,
+    slug,
+    sectionParam,
+    extraWildcard,
+    isSectionSyntaxValid,
+    requestedTabId,
+    allTournaments,
+    location.pathname,
+    location.search,
+    navigate,
+  ]);
+
+  if (resolving && !resolvedTournament) {
+    return (
+      <div className="flex min-h-[320px] w-full flex-1 items-center justify-center p-4 sm:p-6 lg:p-10">
+        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-6 py-5 text-sm font-semibold text-[#213448] shadow-2xs">
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#94B4C1] border-t-[#213448]" />
+          Loading competition workspace...
+        </div>
+      </div>
+    );
   }
 
-  return <OrganizerTournamentDetail tournamentId={tournamentId} user={user} />;
+  if (resolveError || !resolvedTournament) {
+    return (
+      <div data-testid="tournament-not-found" className="w-full p-4 sm:p-6 lg:p-10">
+        <div className="mx-auto max-w-xl space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-2xs sm:p-8">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#547792]">
+            404 · Competition Not Found
+          </p>
+          <h2 className="text-xl font-bold tracking-tight text-[#213448]">
+            Tournament not found
+          </h2>
+          <p className="text-sm text-[#547792]">
+            {resolveError ||
+              `No tournament matches "${slug}" or you do not have access to this competition.`}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+            <Link
+              to="/tournaments"
+              className="inline-flex min-h-[40px] items-center justify-center rounded-xl bg-[#213448] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#547792]"
+            >
+              Browse Tournaments
+            </Link>
+            <Link
+              to="/dashboard"
+              className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#213448] transition hover:border-[#94B4C1] hover:bg-slate-50"
+            >
+              Dashboard Overview
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (user?.role === ROLES.PLAYER) {
+    return (
+      <PlayerTournamentView
+        tournamentId={resolvedTournament.id}
+        user={user}
+        tournamentSlug={canonicalSlug}
+        urlSection={rawSection}
+        requestedTabId={requestedTabId}
+        isSectionSyntaxValid={isSectionSyntaxValid}
+        initialAllTournaments={allTournaments}
+      />
+    );
+  }
+
+  if (user?.role === ROLES.SUPER_USER || user?.role === ROLES.BDS) {
+    return (
+      <OrganizerTournamentDetail
+        tournamentId={resolvedTournament.id}
+        user={user}
+        tournamentSlug={canonicalSlug}
+        urlSection={rawSection}
+        requestedTabId={requestedTabId}
+        isSectionSyntaxValid={isSectionSyntaxValid}
+        initialAllTournaments={allTournaments}
+      />
+    );
+  }
+
+  return <Navigate to="/dashboard" replace />;
 }
 
-function OrganizerTournamentDetail({ tournamentId, user }) {
+function OrganizerTournamentDetail({
+  tournamentId,
+  user,
+  tournamentSlug = '',
+  urlSection = '',
+  requestedTabId = 'overview',
+  isSectionSyntaxValid = true,
+  initialAllTournaments = [],
+}) {
   const navigate = useNavigate();
   const { toast, confirm } = useToast();
 
-  const [activeTab, setActiveTab] = useState('overview');
-  const [allTournaments, setAllTournaments] = useState([]);
+  const activeTab = isSectionSyntaxValid && requestedTabId ? requestedTabId : '__invalid__';
+  const [allTournaments, setAllTournaments] = useState(initialAllTournaments);
   const [tournament, setTournament] = useState(null);
   const [loadingTournament, setLoadingTournament] = useState(true);
   const [tournamentError, setTournamentError] = useState('');
@@ -181,6 +364,16 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
   // Modals
   const [activePlayerEntry, setActivePlayerEntry] = useState(null);
   const [captainModalTeam, setCaptainModalTeam] = useState(null);
+  const [editTeamModalTeam, setEditTeamModalTeam] = useState(null);
+  const [savingTeamEdit, setSavingTeamEdit] = useState(false);
+  const [deleteTeamTarget, setDeleteTeamTarget] = useState(null);
+  const [deletingTeam, setDeletingTeam] = useState(false);
+  const [deleteTeamError, setDeleteTeamError] = useState('');
+  const [editTeamError, setEditTeamError] = useState('');
+  const [takenLogos, setTakenLogos] = useState([]);
+  const [deleteMatchTarget, setDeleteMatchTarget] = useState(null);
+  const [deletingMatch, setDeletingMatch] = useState(false);
+  const [deleteMatchError, setDeleteMatchError] = useState('');
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
   // Create team state (initial captain selected visually from eligible players!)
@@ -303,9 +496,9 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
 
   const hasLegacyOngoingMarket = Boolean(
     tournament?.status === 'ONGOING' &&
-      tournament?.activeMarketType &&
-      (!tournament?.marketClosesAt ||
-        Date.parse(tournament.marketClosesAt) > marketNowTick + marketServerOffsetMs)
+    tournament?.activeMarketType &&
+    (!tournament?.marketClosesAt ||
+      Date.parse(tournament.marketClosesAt) > marketNowTick + marketServerOffsetMs)
   );
 
   const isMarketOpen =
@@ -325,7 +518,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
   }, [marketSession, marketRemainingMs, loadTournamentMarketStatus]);
 
   const loadEligiblePlayers = useCallback(async () => {
-    if (!isOrganizer || !tournamentId) {
+    if (!canManageTournamentForUser(user, tournament) || !tournamentId) {
       setEligiblePlayers([]);
       setEligiblePlayersError('');
       return;
@@ -341,7 +534,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     } finally {
       setLoadingEligiblePlayers(false);
     }
-  }, [isOrganizer, tournamentId]);
+  }, [user, tournament, tournamentId]);
 
   const loadTournamentAndTeams = useCallback(async ({ silent = false } = {}) => {
     setTournamentError('');
@@ -389,14 +582,18 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
       }
 
       try {
-        const [teamsResult, groupsResult, playersResult, matchesResult, statsResult] =
+        const [teamsResult, groupsResult, playersResult, matchesResult, statsResult, logosResult] =
           await Promise.allSettled([
             getTournamentTeams(tournamentId),
             isLeagueFormat ? Promise.resolve({ groups: [] }) : getTournamentGroups(tournamentId),
             getTournamentPlayers(tournamentId),
             getTournamentMatches(tournamentId),
             getTournamentStatistics(tournamentId),
+            getTeamLogoAvailability(tournamentId),
           ]);
+        if (logosResult.status === 'fulfilled') {
+          setTakenLogos(logosResult.value?.takenLogos || []);
+        }
 
         if (teamsResult.status === 'fulfilled') {
           const resolvedTeams = teamsResult.value?.teams || [];
@@ -467,7 +664,6 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
   }, [tournamentId]);
 
   useEffect(() => {
-    setActiveTab('overview');
     setTeams([]);
     setTeamsError('');
     setGroups([]);
@@ -516,9 +712,12 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     setActivePlayerEntry(null);
     setCaptainModalTeam(null);
     loadTournamentAndTeams();
-    loadEligiblePlayers();
     loadTournamentMarketStatus();
-  }, [loadTournamentAndTeams, loadEligiblePlayers, loadTournamentMarketStatus]);
+  }, [loadTournamentAndTeams, loadTournamentMarketStatus]);
+
+  useEffect(() => {
+    loadEligiblePlayers();
+  }, [loadEligiblePlayers]);
 
   // Keep standings, match statuses, and automatic knockout bracket fresh after a match finishes
   useEffect(() => {
@@ -596,6 +795,15 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     if (updated) setTournament(updated);
   }
 
+  async function refreshLogoAvailability() {
+    try {
+      const data = await getTeamLogoAvailability(tournamentId);
+      setTakenLogos(data?.takenLogos || []);
+    } catch {
+      // Non-fatal fallback; server still enforces uniqueness transactionally
+    }
+  }
+
   async function reloadTeamsFromApi() {
     setTeamsError('');
     setLoadingTeams(true);
@@ -607,6 +815,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         tournamentId,
         list.map((t) => t.id)
       );
+      await refreshLogoAvailability();
     } catch (err) {
       setTeamsError(err.message || 'Failed to load tournament teams.');
     } finally {
@@ -775,10 +984,12 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         reloadTeamsFromApi(),
         reloadPlayersFromApi(),
         loadEligiblePlayers(),
+        refreshLogoAvailability(),
       ]);
     } catch (err) {
       setTeamFormError(err.message);
       toast.error(err.message || 'Failed to create team.');
+      await refreshLogoAvailability();
     } finally {
       setCreatingTeam(false);
     }
@@ -943,9 +1154,12 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         await refreshSingleTeam(teamId);
       }
       await Promise.all([reloadTeamsFromApi(), reloadPlayersFromApi(), loadEligiblePlayers()]);
-      setRosterActionSuccess(data?.message || 'Player added to team roster.');
+      const addedMsg = data?.message || 'Player added to team roster.';
+      setRosterActionSuccess(addedMsg);
+      toast.success(addedMsg);
     } catch (err) {
       setRosterActionError(err.message);
+      toast.error(err.message || 'Failed to add player.');
     }
   }
 
@@ -1082,9 +1296,9 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     try {
       const payload = nextMarketType
         ? {
-            marketType: nextMarketType,
-            ...(marketClosesAt ? { closesAt: new Date(marketClosesAt).toISOString() } : {}),
-          }
+          marketType: nextMarketType,
+          ...(marketClosesAt ? { closesAt: new Date(marketClosesAt).toISOString() } : {}),
+        }
         : { marketType: null };
 
       const data = await updateTournamentMarket(tournamentId, payload);
@@ -1202,6 +1416,111 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     }
   }
 
+  async function handleSaveEditTeam(teamId, payload) {
+    if (savingTeamEdit) return;
+    setEditTeamError('');
+    setSavingTeamEdit(true);
+    try {
+      const data = await updateTournamentTeam(tournamentId, teamId, payload);
+      if (data?.team) {
+        upsertTeamRecord(data.team);
+      }
+      setEditTeamModalTeam(null);
+      toast.success(data?.message || 'Team updated successfully.');
+      await Promise.all([
+        reloadTeamsFromApi(),
+        reloadPlayersFromApi(),
+        reloadMatchesFromApi(),
+        reloadGroupsFromApi(),
+        refreshLogoAvailability(),
+      ]);
+    } catch (err) {
+      const msg = err.message || 'Failed to update team.';
+      setEditTeamError(msg);
+      toast.error(msg);
+      await refreshLogoAvailability();
+    } finally {
+      setSavingTeamEdit(false);
+    }
+  }
+
+  function openDeleteTeamModal(team) {
+    if (!team) return;
+    setEditTeamModalTeam(null);
+    setEditTeamError('');
+    setDeleteTeamError('');
+    setDeleteTeamTarget(team);
+  }
+
+  async function handleConfirmDeleteTeam(confirmCascade = false) {
+    if (!deleteTeamTarget || deletingTeam) return;
+    const targetId = deleteTeamTarget.id;
+    setDeleteTeamError('');
+    setDeletingTeam(true);
+    try {
+      const data = await deleteTournamentTeam(tournamentId, targetId, {
+        confirmCascade,
+      });
+      setTeams((prev) => {
+        const next = prev.filter((t) => t.id !== targetId);
+        writeStoredTeamIds(
+          tournamentId,
+          next.map((t) => t.id)
+        );
+        return next;
+      });
+      setMatches((prev) => {
+        const next = prev.filter((m) => m.homeTeamId !== targetId && m.awayTeamId !== targetId);
+        writeStoredMatches(tournamentId, next);
+        return next;
+      });
+      setDeleteTeamTarget(null);
+      toast.success(data?.message || 'Team deleted successfully.');
+      await Promise.all([
+        refreshTournamentMetadata(),
+        loadTournamentAndTeams({ silent: true }),
+        loadEligiblePlayers(),
+      ]);
+    } catch (err) {
+      const msg = err.message || 'Failed to delete team.';
+      setDeleteTeamError(msg);
+      toast.error(msg);
+    } finally {
+      setDeletingTeam(false);
+    }
+  }
+
+  async function handleConfirmDeleteMatch(confirmCascade = false) {
+    if (!deleteMatchTarget || deletingMatch) return;
+    setDeleteMatchError('');
+    setDeletingMatch(true);
+    try {
+      const res = await deleteMatch(deleteMatchTarget.id, { confirmCascade });
+      const removedIds = new Set([
+        deleteMatchTarget.id,
+        ...(Array.isArray(res?.deletedDownstreamIds) ? res.deletedDownstreamIds : []),
+      ]);
+      setMatches((prev) => {
+        const next = prev.filter((m) => !removedIds.has(m.id));
+        writeStoredMatches(tournamentId, next);
+        return next;
+      });
+      setDeleteMatchTarget(null);
+      toast.success(res?.message || 'Match deleted successfully.');
+      await Promise.all([
+        reloadMatchesFromApi(),
+        refreshTournamentMetadata(),
+        loadStatistics(),
+      ]);
+    } catch (err) {
+      const msg = err.message || 'Failed to delete match.';
+      setDeleteMatchError(msg);
+      toast.error(msg);
+    } finally {
+      setDeletingMatch(false);
+    }
+  }
+
   const resolveGroupName = useCallback(
     (groupId) => {
       if (!groupId) return null;
@@ -1222,13 +1541,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
 
   const theme = useMemo(() => getTournamentTheme(tournament), [tournament]);
 
-  const canManageMatches = Boolean(
-    tournament &&
-      (user.role === ROLES.SUPER_USER ||
-        (user.role === ROLES.BDS &&
-          tournament.bdsId === user.id &&
-          tournament.campus === user.campus))
-  );
+  const canManageMatches = canManageTournamentForUser(user, tournament);
 
   const knockoutState = useMemo(() => {
     if (!tournament || tournament.format !== 'GROUPS') return null;
@@ -1318,24 +1631,45 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
 
   const tabs = useMemo(() => {
     if (!tournament) return [];
-    const list = [
-      { id: 'overview', label: 'Overview' },
-      {
-        id: 'teams',
-        label: 'Teams',
-        badge: `${teams.length}/${tournament.teamCount}`,
-      },
-    ];
+    const isGroupFormat = tournament.format === 'GROUPS';
+    const matchesBadge =
+      (matches.length || tournament._count?.matches || 0) > 0
+        ? matches.length || tournament._count?.matches
+        : null;
 
-    if (tournament.format === 'GROUPS') {
+    const list = [{ id: 'overview', label: 'Overview' }];
+
+    if (isGroupFormat) {
       list.push({
         id: 'groups',
         label: 'Groups',
         badge: groups.length > 0 ? groups.length : null,
       });
+    } else {
+      list.push({
+        id: 'teams',
+        label: 'Teams',
+        badge: `${teams.length}/${tournament.teamCount}`,
+      });
+    }
+
+    list.push({ id: 'standings', label: 'Standings' });
+
+    list.push({
+      id: 'matches',
+      label: 'Matches',
+      badge: matchesBadge,
+    });
+
+    list.push({
+      id: 'statistics',
+      label: 'Statistics',
+    });
+
+    if (isGroupFormat) {
       list.push({
         id: 'knockout',
-        label: 'Knockout',
+        label: 'Knockouts',
         badge: knockoutState?.tabBadge ?? null,
       });
     }
@@ -1346,20 +1680,15 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
       badge: loadedPlayersCount > 0 ? loadedPlayersCount : null,
     });
 
-    list.push({
-      id: 'matches',
-      label: 'Matches',
-      badge: (matches.length || tournament._count?.matches || 0) > 0
-        ? matches.length || tournament._count?.matches
-        : null,
-    });
+    if (isGroupFormat) {
+      list.push({
+        id: 'teams',
+        label: 'Teams',
+        badge: `${teams.length}/${tournament.teamCount}`,
+      });
+    }
 
-    list.push({
-      id: 'statistics',
-      label: 'Statistics',
-    });
-
-    if (isOrganizer || captainTeam) {
+    if (canManageMatches || captainTeam) {
       list.push({
         id: 'management',
         label: 'Management',
@@ -1374,15 +1703,24 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     loadedPlayersCount,
     matches,
     knockoutState,
-    isOrganizer,
+    canManageMatches,
     captainTeam,
   ]);
 
-  useEffect(() => {
-    if (tabs.length > 0 && !tabs.some((tab) => tab.id === activeTab)) {
-      setActiveTab('overview');
-    }
-  }, [tabs, activeTab]);
+  const selectTab = useCallback(
+    (nextTabId) => {
+      const targetUrl = buildTournamentUrl(
+        tournamentSlug || tournament || tournamentId,
+        nextTabId,
+        allTournaments
+      );
+      navigate(targetUrl);
+    },
+    [navigate, tournamentSlug, tournament, tournamentId, allTournaments]
+  );
+
+  const isWaitingForRoleTabResolution = loadingTeams && activeTab === 'management';
+  const isAvailableSection = tabs.some((tab) => tab.id === activeTab);
 
   if (loadingTournament) {
     return (
@@ -1406,7 +1744,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
             {tournamentError || 'Tournament not found or not accessible for your account.'}
           </div>
           <Link
-            to="/dashboard/tournaments"
+            to="/tournaments"
             className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#213448] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#547792]"
           >
             &larr; Back to Dashboard
@@ -1416,21 +1754,21 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
     );
   }
 
-  const isTournamentOwner =
-    isOrganizer &&
-    tournament.bdsId === user.id &&
-    tournament.campus === user.campus;
+  const isTournamentOwner = canManageMatches;
 
   return (
     <div className="flex w-full min-w-0 flex-1 flex-col">
       <TournamentHeader
         tournament={tournament}
         allTournaments={allTournaments}
-        onSwitchTournament={(nextId) => navigate(`/dashboard/tournaments/${nextId}`)}
+        onSwitchTournament={(nextId) => {
+          const nextTournament = allTournaments.find((item) => item.id === nextId);
+          navigate(buildTournamentUrl(nextTournament || nextId, '', allTournaments));
+        }}
         theme={theme}
         tabs={tabs}
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={selectTab}
         onRefresh={() => {
           loadTournamentAndTeams();
           loadEligiblePlayers();
@@ -1439,293 +1777,396 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         loadedTeamsCount={teams.length}
         loadedPlayersCount={loadedPlayersCount}
         captainTeam={captainTeam}
-        isOrganizer={isOrganizer}
+        isOrganizer={canManageMatches}
         canManageLifecycle={canManageMatches}
         updatingStatus={updatingStatus}
         onTransitionStatus={handleTransitionTournamentStatus}
       />
 
       <div
+        key={activeTab}
         data-testid="tournament-content-area"
-        className="w-full min-w-0 flex-1 space-y-6 px-4 py-5 sm:px-6 sm:py-6 lg:px-10 xl:px-12"
+        className="athleets-tab-panel w-full min-w-0 flex-1 space-y-6 px-4 py-5 sm:px-6 sm:py-6 lg:px-10 xl:px-12"
       >
-      {activeTab === 'overview' && (
-        <OverviewTab
-          tournament={tournament}
-          theme={theme}
-          teams={teams}
-          groups={groups}
-          matches={matches}
-          loadingGroups={loadingGroups}
-          groupsError={groupsError}
-          onRetryGroups={reloadGroupsFromApi}
-          loadingMatches={loadingMatches}
-          matchesError={matchesError}
-          onRetryMatches={reloadMatchesFromApi}
-          isOrganizer={isOrganizer}
-          canManageLifecycle={canManageMatches}
-          updatingStatus={updatingStatus}
-          onTransitionStatus={handleTransitionTournamentStatus}
-          captainTeam={captainTeam}
-          onSelectTab={setActiveTab}
-          onSelectTeamRoster={(teamId) => {
-            setSelectedTeamId(teamId);
-            setActiveTab('players');
-          }}
-          onOpenPlayer={setActivePlayerEntry}
-          playerStatsById={playerStatsById}
-          playerCardThemesById={playerCardThemesById}
-        />
-      )}
+        {isWaitingForRoleTabResolution ? (
+          <div className="flex min-h-[240px] items-center justify-center">
+            <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-6 py-4 text-sm font-semibold text-[#213448] shadow-2xs">
+              <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#94B4C1] border-t-[#213448]" />
+              Loading section...
+            </div>
+          </div>
+        ) : !isAvailableSection ? (
+          <div
+            data-testid="tournament-section-not-found"
+            className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-2xs sm:p-8"
+          >
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#547792]">
+              Section Unavailable
+            </p>
+            <h3 className="mt-2 text-lg font-bold text-[#213448]">
+              {urlSection ? `/${urlSection}` : 'Section'} is not available here
+            </h3>
+            <p className="mt-1.5 text-sm text-[#547792]">
+              This section does not apply to {tournament.name} or your current role in this tournament.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => selectTab('overview')}
+                className="inline-flex min-h-[40px] cursor-pointer items-center justify-center rounded-xl bg-[#213448] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#547792]"
+              >
+                Return to Overview
+              </button>
+              <Link
+                to="/tournaments"
+                className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#213448] transition hover:border-[#94B4C1] hover:bg-slate-50"
+              >
+                All Tournaments
+              </Link>
+            </div>
+          </div>
+        ) : null}
 
-      {activeTab === 'teams' && (
-        <TeamsTab
-          tournament={tournament}
-          theme={theme}
-          user={user}
-          teams={teams}
-          loadingTeams={loadingTeams}
-          teamsError={teamsError}
-          onRetryTeams={reloadTeamsFromApi}
-          resolveGroupName={resolveGroupName}
-          teamName={teamName}
-          setTeamName={setTeamName}
-          teamLogoUrl={teamLogoUrl}
-          setTeamLogoUrl={setTeamLogoUrl}
-          initialCaptainId={initialCaptainId}
-          setInitialCaptainId={setInitialCaptainId}
-          eligiblePlayers={eligiblePlayers}
-          loadingEligiblePlayers={loadingEligiblePlayers}
-          eligiblePlayersError={eligiblePlayersError}
-          onRefreshEligiblePlayers={loadEligiblePlayers}
-          creatingTeam={creatingTeam}
-          teamFormError={teamFormError}
-          teamFormSuccess={teamFormSuccess}
-          onCreateTeam={handleCreateTeam}
-          onViewTeamRoster={(teamId) => {
-            setSelectedTeamId(teamId);
-            setActiveTab('players');
-          }}
-          onOpenAssignCaptainModal={(team) => setCaptainModalTeam(team)}
-          onRequestRemoveTeamFromGroup={openRemoveFromGroupModal}
-          onManageOwnCaptainTeam={() => {
-            setActiveTab('management');
-          }}
-          onOpenPlayer={setActivePlayerEntry}
-          playerStatsById={playerStatsById}
-          playerCardThemesById={playerCardThemesById}
-        />
-      )}
+        {isAvailableSection && activeTab === 'overview' && (
+          <OverviewTab
+            tournament={tournament}
+            theme={theme}
+            teams={teams}
+            groups={groups}
+            matches={matches}
+            loadingGroups={loadingGroups}
+            groupsError={groupsError}
+            onRetryGroups={reloadGroupsFromApi}
+            loadingMatches={loadingMatches}
+            matchesError={matchesError}
+            onRetryMatches={reloadMatchesFromApi}
+            isOrganizer={canManageMatches}
+            canManageLifecycle={canManageMatches}
+            updatingStatus={updatingStatus}
+            onTransitionStatus={handleTransitionTournamentStatus}
+            captainTeam={captainTeam}
+            onSelectTab={selectTab}
+            onSelectTeamRoster={(teamId) => {
+              setSelectedTeamId(teamId);
+              selectTab('players');
+            }}
+            onOpenPlayer={setActivePlayerEntry}
+            playerStatsById={playerStatsById}
+            playerCardThemesById={playerCardThemesById}
+          />
+        )}
 
-      {activeTab === 'groups' && tournament.format === 'GROUPS' && (
-        <GroupsTab
-          tournament={tournament}
-          theme={theme}
-          user={user}
-          teams={teams}
-          groups={groups}
-          matches={matches}
-          loadingGroups={loadingGroups}
-          groupsError={groupsError}
-          onRetryGroups={reloadGroupsFromApi}
-          loadingMatches={loadingMatches}
-          matchesError={matchesError}
-          onRetryMatches={reloadMatchesFromApi}
-          resolveGroupName={resolveGroupName}
-          groupName={groupName}
-          setGroupName={setGroupName}
-          creatingGroup={creatingGroup}
-          generatingMissingGroups={generatingMissingGroups}
-          onGenerateMissingGroups={handleGenerateMissingGroups}
-          groupFormError={groupFormError}
-          groupFormSuccess={groupFormSuccess}
-          onCreateGroup={handleCreateGroup}
-          assignGroupId={assignGroupId}
-          setAssignGroupId={setAssignGroupId}
-          assignTeamId={assignTeamId}
-          setAssignTeamId={setAssignTeamId}
-          assigningGroupTeam={assigningGroupTeam}
-          assignGroupError={assignGroupError}
-          assignGroupSuccess={assignGroupSuccess}
-          onAssignTeamToGroup={handleAssignTeamToGroup}
-          onRequestRemoveTeamFromGroup={openRemoveFromGroupModal}
-          onViewTeamRoster={(teamId) => {
-            setSelectedTeamId(teamId);
-            setActiveTab('players');
-          }}
-          onOpenPlayer={setActivePlayerEntry}
-        />
-      )}
+        {isAvailableSection && activeTab === 'teams' && (
+          <TeamsTab
+            tournament={tournament}
+            theme={theme}
+            user={user}
+            teams={teams}
+            loadingTeams={loadingTeams}
+            teamsError={teamsError}
+            onRetryTeams={reloadTeamsFromApi}
+            resolveGroupName={resolveGroupName}
+            teamName={teamName}
+            setTeamName={setTeamName}
+            teamLogoUrl={teamLogoUrl}
+            setTeamLogoUrl={setTeamLogoUrl}
+            takenLogos={takenLogos}
+            initialCaptainId={initialCaptainId}
+            setInitialCaptainId={setInitialCaptainId}
+            eligiblePlayers={eligiblePlayers}
+            loadingEligiblePlayers={loadingEligiblePlayers}
+            eligiblePlayersError={eligiblePlayersError}
+            onRefreshEligiblePlayers={loadEligiblePlayers}
+            creatingTeam={creatingTeam}
+            teamFormError={teamFormError}
+            teamFormSuccess={teamFormSuccess}
+            onCreateTeam={handleCreateTeam}
+            onViewTeamRoster={(teamId) => {
+              setSelectedTeamId(teamId);
+              selectTab('players');
+            }}
+            onAddPlayerToTeam={(teamId) => {
+              setSelectedTeamId(teamId);
+              selectTab('players');
+              window.setTimeout(() => {
+                document.getElementById('add-player-panel')?.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'start',
+                });
+              }, 80);
+            }}
+            onOpenAssignCaptainModal={(team) => setCaptainModalTeam(team)}
+            onOpenEditTeamModal={(team) => {
+              setEditTeamError('');
+              setEditTeamModalTeam(team);
+              refreshLogoAvailability();
+            }}
+            onRequestDeleteTeam={openDeleteTeamModal}
+            onRequestRemoveTeamFromGroup={openRemoveFromGroupModal}
+            onManageOwnCaptainTeam={() => {
+              selectTab('management');
+            }}
+            onOpenPlayer={setActivePlayerEntry}
+            playerStatsById={playerStatsById}
+            playerCardThemesById={playerCardThemesById}
+          />
+        )}
 
-      {activeTab === 'knockout' && tournament.format === 'GROUPS' && (
-        <KnockoutBracketTab
-          tournament={tournament}
-          groups={groups}
-          teams={teams}
-          matches={matches}
-          loadingMatches={loadingMatches}
-          matchesError={matchesError}
-          onRetryMatches={reloadMatchesFromApi}
-          loadingGroups={loadingGroups}
-          myTeamId={captainTeam?.id || ''}
-          isOrganizer={isOrganizer}
-          syncingKnockoutFixtures={syncingKnockoutFixtures}
-          onGoToManagement={isOrganizer ? () => setActiveTab('management') : undefined}
-          onGoToGroups={() => setActiveTab('groups')}
-        />
-      )}
+        {isAvailableSection && activeTab === 'groups' && tournament.format === 'GROUPS' && (
+          <GroupsTab
+            tournament={tournament}
+            theme={theme}
+            user={user}
+            teams={teams}
+            groups={groups}
+            matches={matches}
+            loadingGroups={loadingGroups}
+            groupsError={groupsError}
+            onRetryGroups={reloadGroupsFromApi}
+            loadingMatches={loadingMatches}
+            matchesError={matchesError}
+            onRetryMatches={reloadMatchesFromApi}
+            resolveGroupName={resolveGroupName}
+            groupName={groupName}
+            setGroupName={setGroupName}
+            creatingGroup={creatingGroup}
+            generatingMissingGroups={generatingMissingGroups}
+            onGenerateMissingGroups={handleGenerateMissingGroups}
+            groupFormError={groupFormError}
+            groupFormSuccess={groupFormSuccess}
+            onCreateGroup={handleCreateGroup}
+            assignGroupId={assignGroupId}
+            setAssignGroupId={setAssignGroupId}
+            assignTeamId={assignTeamId}
+            setAssignTeamId={setAssignTeamId}
+            assigningGroupTeam={assigningGroupTeam}
+            assignGroupError={assignGroupError}
+            assignGroupSuccess={assignGroupSuccess}
+            onAssignTeamToGroup={handleAssignTeamToGroup}
+            onRequestRemoveTeamFromGroup={openRemoveFromGroupModal}
+            onViewTeamRoster={(teamId) => {
+              setSelectedTeamId(teamId);
+              selectTab('players');
+            }}
+            onOpenPlayer={setActivePlayerEntry}
+          />
+        )}
 
-      {activeTab === 'players' && (
-        <PlayersTab
-          tournament={tournament}
-          user={user}
-          teams={teams}
-          players={players}
-          loadingPlayers={loadingPlayers}
-          playersError={playersError}
-          onRetryPlayers={reloadPlayersFromApi}
-          captainTeam={captainTeam}
-          selectedTeamId={selectedTeamId}
-          setSelectedTeamId={setSelectedTeamId}
-          resolveGroupName={resolveGroupName}
-          refreshingRoster={refreshingRoster}
-          onRefreshSingleTeam={refreshSingleTeam}
-          inviteIntraLogin={inviteIntraLogin}
-          setInviteIntraLogin={setInviteIntraLogin}
-          sendingInvite={sendingInvite}
-          inviteError={inviteError}
-          inviteSuccess={inviteSuccess}
-          onSendInvite={handleSendInvite}
-          removingUserId={removingUserId}
-          rosterActionError={rosterActionError}
-          rosterActionSuccess={rosterActionSuccess}
-          onRemoveMember={handleRemoveMember}
-          onAddMember={handleAddMember}
-          onOpenPlayer={setActivePlayerEntry}
-          onGoToManagement={() => setActiveTab('management')}
-          eligiblePlayers={eligiblePlayers}
-          loadingEligiblePlayers={loadingEligiblePlayers}
-          eligiblePlayersError={eligiblePlayersError}
-          onRefreshEligiblePlayers={loadEligiblePlayers}
-          playerStatsById={playerStatsById}
-          playerCardThemesById={playerCardThemesById}
-          isMarketOpen={isMarketOpen}
-          marketSession={marketSession}
-          loadingMarketStatus={loadingMarketStatus}
-          onRefreshMarketStatus={() => loadTournamentMarketStatus({ silent: false })}
-        />
-      )}
+        {isAvailableSection && activeTab === 'knockout' && tournament.format === 'GROUPS' && (
+          <KnockoutBracketTab
+            tournament={tournament}
+            groups={groups}
+            teams={teams}
+            matches={matches}
+            loadingMatches={loadingMatches}
+            matchesError={matchesError}
+            onRetryMatches={reloadMatchesFromApi}
+            loadingGroups={loadingGroups}
+            myTeamId={captainTeam?.id || ''}
+            isOrganizer={canManageMatches}
+            syncingKnockoutFixtures={syncingKnockoutFixtures}
+            onGoToManagement={canManageMatches ? () => selectTab('management') : undefined}
+            onGoToGroups={() => selectTab('groups')}
+          />
+        )}
 
-      {activeTab === 'matches' && (
-        <MatchesTab
-          tournament={tournament}
-          theme={theme}
-          teams={teams}
-          groups={groups}
-          matches={matches}
-          loadingMatches={loadingMatches}
-          matchesError={matchesError}
-          onRetryMatches={reloadMatchesFromApi}
-          canManageMatches={canManageMatches}
-          generatingFixtures={generatingFixtures}
-          generateError={generateFixturesError}
-          generateSuccess={generateFixturesSuccess}
-          onGenerateFixtures={handleGenerateFixtures}
-          onSaveMatchSchedule={handleSaveMatchSchedule}
-        />
-      )}
+        {isAvailableSection && activeTab === 'players' && (
+          <PlayersTab
+            tournament={tournament}
+            user={user}
+            teams={teams}
+            players={players}
+            loadingPlayers={loadingPlayers}
+            playersError={playersError}
+            onRetryPlayers={reloadPlayersFromApi}
+            captainTeam={captainTeam}
+            selectedTeamId={selectedTeamId}
+            setSelectedTeamId={setSelectedTeamId}
+            resolveGroupName={resolveGroupName}
+            refreshingRoster={refreshingRoster}
+            onRefreshSingleTeam={refreshSingleTeam}
+            inviteIntraLogin={inviteIntraLogin}
+            setInviteIntraLogin={setInviteIntraLogin}
+            sendingInvite={sendingInvite}
+            inviteError={inviteError}
+            inviteSuccess={inviteSuccess}
+            onSendInvite={handleSendInvite}
+            removingUserId={removingUserId}
+            rosterActionError={rosterActionError}
+            rosterActionSuccess={rosterActionSuccess}
+            onRemoveMember={handleRemoveMember}
+            onAddMember={handleAddMember}
+            onOpenPlayer={setActivePlayerEntry}
+            onGoToManagement={canManageMatches ? () => selectTab('management') : undefined}
+            eligiblePlayers={eligiblePlayers}
+            loadingEligiblePlayers={loadingEligiblePlayers}
+            eligiblePlayersError={eligiblePlayersError}
+            onRefreshEligiblePlayers={loadEligiblePlayers}
+            playerStatsById={playerStatsById}
+            playerCardThemesById={playerCardThemesById}
+            isMarketOpen={isMarketOpen}
+            marketSession={marketSession}
+            loadingMarketStatus={loadingMarketStatus}
+            onRefreshMarketStatus={() => loadTournamentMarketStatus({ silent: false })}
+          />
+        )}
 
-      {activeTab === 'statistics' && (
-        <TournamentStatisticsPanel tournamentId={tournament.id} theme={theme} />
-      )}
+        {isAvailableSection && activeTab === 'standings' && (
+          <StandingsTab
+            tournament={tournament}
+            theme={theme}
+            groups={groups}
+            teams={teams}
+            matches={matches}
+            myTeamId={captainTeam?.id || ''}
+            loadingTeams={loadingTeams}
+            teamsError={teamsError}
+            onRetryTeams={reloadTeamsFromApi}
+            loadingGroups={loadingGroups}
+            groupsError={groupsError}
+            onRetryGroups={reloadGroupsFromApi}
+            loadingMatches={loadingMatches}
+            matchesError={matchesError}
+            onRetryMatches={reloadMatchesFromApi}
+            onSelectTeam={(teamId) => {
+              setSelectedTeamId(teamId);
+              selectTab('players');
+            }}
+          />
+        )}
 
-      {activeTab === 'management' && (
-        <ManagementTab
-          tournament={tournament}
-          user={user}
-          teams={teams}
-          groups={groups}
-          matches={matches}
-          captainTeam={captainTeam}
-          isTournamentOwner={isTournamentOwner}
-          canManageLifecycle={canManageMatches}
-          updatingStatus={updatingStatus}
-          onTransitionStatus={handleTransitionTournamentStatus}
-          resolveGroupName={resolveGroupName}
-          teamName={teamName}
-          setTeamName={setTeamName}
-          teamLogoUrl={teamLogoUrl}
-          setTeamLogoUrl={setTeamLogoUrl}
-          initialCaptainId={initialCaptainId}
-          setInitialCaptainId={setInitialCaptainId}
-          eligiblePlayers={eligiblePlayers}
-          loadingEligiblePlayers={loadingEligiblePlayers}
-          eligiblePlayersError={eligiblePlayersError}
-          onRefreshEligiblePlayers={loadEligiblePlayers}
-          creatingTeam={creatingTeam}
-          teamFormError={teamFormError}
-          teamFormSuccess={teamFormSuccess}
-          onCreateTeam={handleCreateTeam}
-          groupName={groupName}
-          setGroupName={setGroupName}
-          creatingGroup={creatingGroup}
-          generatingMissingGroups={generatingMissingGroups}
-          onGenerateMissingGroups={handleGenerateMissingGroups}
-          groupFormError={groupFormError}
-          groupFormSuccess={groupFormSuccess}
-          onCreateGroup={handleCreateGroup}
-          assignGroupId={assignGroupId}
-          setAssignGroupId={setAssignGroupId}
-          assignTeamId={assignTeamId}
-          setAssignTeamId={setAssignTeamId}
-          assigningGroupTeam={assigningGroupTeam}
-          assignGroupError={assignGroupError}
-          assignGroupSuccess={assignGroupSuccess}
-          onAssignTeamToGroup={handleAssignTeamToGroup}
-          onRequestRemoveTeamFromGroup={openRemoveFromGroupModal}
-          captainTeamId={captainTeamId}
-          setCaptainTeamId={setCaptainTeamId}
-          captainCandidateId={captainCandidateId}
-          setCaptainCandidateId={setCaptainCandidateId}
-          loadingCaptainTeam={loadingCaptainTeam}
-          onRefreshCaptainTeam={handleRefreshCaptainTeam}
-          assigningCaptain={assigningCaptain}
-          captainError={captainError}
-          captainSuccess={captainSuccess}
-          onAssignCaptain={handleAssignCaptain}
-          inviteIntraLogin={inviteIntraLogin}
-          setInviteIntraLogin={setInviteIntraLogin}
-          sendingInvite={sendingInvite}
-          inviteError={inviteError}
-          inviteSuccess={inviteSuccess}
-          onSendInvite={handleSendInvite}
-          removingUserId={removingUserId}
-          rosterActionError={rosterActionError}
-          rosterActionSuccess={rosterActionSuccess}
-          onRemoveMember={handleRemoveMember}
-          marketType={marketType}
-          setMarketType={setMarketType}
-          marketClosesAt={marketClosesAt}
-          setMarketClosesAt={setMarketClosesAt}
-          updatingMarket={updatingMarket}
-          marketError={marketError}
-          marketSuccess={marketSuccess}
-          onMarketUpdate={handleMarketUpdate}
-          matchForm={matchForm}
-          setMatchForm={setMatchForm}
-          creatingMatch={creatingMatch}
-          matchError={matchError}
-          matchSuccess={matchSuccess}
-          onCreateMatch={handleCreateMatch}
-          onOpenPlayer={setActivePlayerEntry}
-          playerStatsById={playerStatsById}
-          playerCardThemesById={playerCardThemesById}
-          isMarketOpen={isMarketOpen}
-          marketSession={marketSession}
-          loadingMarketStatus={loadingMarketStatus}
-          onRefreshMarketStatus={() => loadTournamentMarketStatus({ silent: false })}
-        />
-      )}
+        {isAvailableSection && activeTab === 'matches' && (
+          <MatchesTab
+            tournament={tournament}
+            theme={theme}
+            teams={teams}
+            groups={groups}
+            matches={matches}
+            myTeamId={findPlayerTeamForUser(teams, user)?.id || captainTeam?.id || ''}
+            loadingMatches={loadingMatches}
+            matchesError={matchesError}
+            onRetryMatches={reloadMatchesFromApi}
+            canManageMatches={canManageMatches}
+            generatingFixtures={generatingFixtures}
+            generateError={generateFixturesError}
+            generateSuccess={generateFixturesSuccess}
+            onGenerateFixtures={handleGenerateFixtures}
+            onSaveMatchSchedule={handleSaveMatchSchedule}
+            onRequestDeleteMatch={(m) => {
+              setDeleteMatchError('');
+              setDeleteMatchTarget(m);
+            }}
+          />
+        )}
+
+        {isAvailableSection && activeTab === 'statistics' && (
+          <TournamentStatisticsPanel
+            tournamentId={tournament.id}
+            tournament={tournament}
+            teams={teams}
+            matches={matches}
+            theme={theme}
+          />
+        )}
+
+        {isAvailableSection && activeTab === 'management' && (
+          <ManagementTab
+            tournament={tournament}
+            user={user}
+            teams={teams}
+            groups={groups}
+            matches={matches}
+            captainTeam={captainTeam}
+            isTournamentOwner={isTournamentOwner}
+            canManageLifecycle={canManageMatches}
+            updatingStatus={updatingStatus}
+            onTransitionStatus={handleTransitionTournamentStatus}
+            resolveGroupName={resolveGroupName}
+            teamName={teamName}
+            setTeamName={setTeamName}
+            teamLogoUrl={teamLogoUrl}
+            setTeamLogoUrl={setTeamLogoUrl}
+            takenLogos={takenLogos}
+            initialCaptainId={initialCaptainId}
+            setInitialCaptainId={setInitialCaptainId}
+            eligiblePlayers={eligiblePlayers}
+            loadingEligiblePlayers={loadingEligiblePlayers}
+            eligiblePlayersError={eligiblePlayersError}
+            onRefreshEligiblePlayers={loadEligiblePlayers}
+            creatingTeam={creatingTeam}
+            teamFormError={teamFormError}
+            teamFormSuccess={teamFormSuccess}
+            onCreateTeam={handleCreateTeam}
+            groupName={groupName}
+            setGroupName={setGroupName}
+            creatingGroup={creatingGroup}
+            generatingMissingGroups={generatingMissingGroups}
+            onGenerateMissingGroups={handleGenerateMissingGroups}
+            groupFormError={groupFormError}
+            groupFormSuccess={groupFormSuccess}
+            onCreateGroup={handleCreateGroup}
+            assignGroupId={assignGroupId}
+            setAssignGroupId={setAssignGroupId}
+            assignTeamId={assignTeamId}
+            setAssignTeamId={setAssignTeamId}
+            assigningGroupTeam={assigningGroupTeam}
+            assignGroupError={assignGroupError}
+            assignGroupSuccess={assignGroupSuccess}
+            onAssignTeamToGroup={handleAssignTeamToGroup}
+            onRequestRemoveTeamFromGroup={openRemoveFromGroupModal}
+            onOpenEditTeamModal={(team) => {
+              setEditTeamError('');
+              setEditTeamModalTeam(team);
+              refreshLogoAvailability();
+            }}
+            onRequestDeleteTeam={openDeleteTeamModal}
+            captainTeamId={captainTeamId}
+            setCaptainTeamId={setCaptainTeamId}
+            captainCandidateId={captainCandidateId}
+            setCaptainCandidateId={setCaptainCandidateId}
+            loadingCaptainTeam={loadingCaptainTeam}
+            onRefreshCaptainTeam={handleRefreshCaptainTeam}
+            assigningCaptain={assigningCaptain}
+            captainError={captainError}
+            captainSuccess={captainSuccess}
+            onAssignCaptain={handleAssignCaptain}
+            inviteIntraLogin={inviteIntraLogin}
+            setInviteIntraLogin={setInviteIntraLogin}
+            sendingInvite={sendingInvite}
+            inviteError={inviteError}
+            inviteSuccess={inviteSuccess}
+            onSendInvite={handleSendInvite}
+            removingUserId={removingUserId}
+            rosterActionError={rosterActionError}
+            rosterActionSuccess={rosterActionSuccess}
+            onRemoveMember={handleRemoveMember}
+            marketType={marketType}
+            setMarketType={setMarketType}
+            marketClosesAt={marketClosesAt}
+            setMarketClosesAt={setMarketClosesAt}
+            updatingMarket={updatingMarket}
+            marketError={marketError}
+            marketSuccess={marketSuccess}
+            onMarketUpdate={handleMarketUpdate}
+            matchForm={matchForm}
+            setMatchForm={setMatchForm}
+            creatingMatch={creatingMatch}
+            matchError={matchError}
+            matchSuccess={matchSuccess}
+            onCreateMatch={handleCreateMatch}
+            onRequestDeleteMatch={(m) => {
+              setDeleteMatchError('');
+              setDeleteMatchTarget(m);
+            }}
+            onOpenPlayer={setActivePlayerEntry}
+            playerStatsById={playerStatsById}
+            playerCardThemesById={playerCardThemesById}
+            isMarketOpen={isMarketOpen}
+            marketSession={marketSession}
+            loadingMarketStatus={loadingMarketStatus}
+            onRefreshMarketStatus={() => loadTournamentMarketStatus({ silent: false })}
+          />
+        )}
       </div>
 
       <ConfirmRemoveFromGroupModal
@@ -1749,6 +2190,53 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
         allTeams={teams}
         onClose={() => setCaptainModalTeam(null)}
         onAssigned={handleModalCaptainAssigned}
+      />
+
+      <EditTeamModal
+        open={Boolean(editTeamModalTeam)}
+        team={editTeamModalTeam}
+        takenLogos={takenLogos}
+        canDelete={canManageMatches}
+        saving={savingTeamEdit}
+        deleting={deletingTeam}
+        error={editTeamError}
+        onSave={handleSaveEditTeam}
+        onDelete={(team) => openDeleteTeamModal(team)}
+        onClose={() => {
+          if (!savingTeamEdit && !deletingTeam) {
+            setEditTeamError('');
+            setEditTeamModalTeam(null);
+          }
+        }}
+      />
+
+      <ConfirmDeleteTeamModal
+        open={Boolean(deleteTeamTarget)}
+        tournament={tournament}
+        team={deleteTeamTarget}
+        deleting={deletingTeam}
+        error={deleteTeamError}
+        onConfirm={handleConfirmDeleteTeam}
+        onCancel={() => {
+          if (!deletingTeam) {
+            setDeleteTeamError('');
+            setDeleteTeamTarget(null);
+          }
+        }}
+      />
+
+      <ConfirmDeleteMatchModal
+        open={Boolean(deleteMatchTarget)}
+        match={deleteMatchTarget}
+        deleting={deletingMatch}
+        error={deleteMatchError}
+        onConfirm={handleConfirmDeleteMatch}
+        onCancel={() => {
+          if (!deletingMatch) {
+            setDeleteMatchError('');
+            setDeleteMatchTarget(null);
+          }
+        }}
       />
 
       <PlayerProfileModal
@@ -1819,27 +2307,23 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
                     </div>
                     <p className="mt-1 text-xs text-amber-900/90">
                       {registrationCloseError.details.actualTeamCount <
-                      registrationCloseError.details.expectedTeamCount
-                        ? `Register ${
-                            registrationCloseError.details.expectedTeamCount -
-                            registrationCloseError.details.actualTeamCount
-                          } more team${
-                            registrationCloseError.details.expectedTeamCount -
-                              registrationCloseError.details.actualTeamCount ===
-                            1
-                              ? ''
-                              : 's'
-                          } before closing registration.`
-                        : `Remove ${
-                            registrationCloseError.details.actualTeamCount -
-                            registrationCloseError.details.expectedTeamCount
-                          } excess team${
-                            registrationCloseError.details.actualTeamCount -
-                              registrationCloseError.details.expectedTeamCount ===
-                            1
-                              ? ''
-                              : 's'
-                          } to match the configured team count.`}
+                        registrationCloseError.details.expectedTeamCount
+                        ? `Register ${registrationCloseError.details.expectedTeamCount -
+                        registrationCloseError.details.actualTeamCount
+                        } more team${registrationCloseError.details.expectedTeamCount -
+                          registrationCloseError.details.actualTeamCount ===
+                          1
+                          ? ''
+                          : 's'
+                        } before closing registration.`
+                        : `Remove ${registrationCloseError.details.actualTeamCount -
+                        registrationCloseError.details.expectedTeamCount
+                        } excess team${registrationCloseError.details.actualTeamCount -
+                          registrationCloseError.details.expectedTeamCount ===
+                          1
+                          ? ''
+                          : 's'
+                        } to match the configured team count.`}
                     </p>
                   </div>
                 )}
@@ -1877,11 +2361,10 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
                               </p>
                             </div>
                             <span
-                              className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
-                                tooFew
-                                  ? 'border-amber-300 bg-amber-50 text-amber-900'
-                                  : 'border-red-300 bg-red-50 text-red-800'
-                              }`}
+                              className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${tooFew
+                                ? 'border-amber-300 bg-amber-50 text-amber-900'
+                                : 'border-red-300 bg-red-50 text-red-800'
+                                }`}
                             >
                               {tooFew
                                 ? `Needs +${teamItem.difference} more`
@@ -1904,7 +2387,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
                   type="button"
                   onClick={() => {
                     setRegistrationCloseError(null);
-                    setActiveTab('teams');
+                    selectTab('teams');
                   }}
                   className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#94B4C1] bg-white px-3.5 py-2 text-xs font-bold text-[#213448] transition hover:bg-[#EAE0CF]/40"
                 >
@@ -1917,7 +2400,7 @@ function OrganizerTournamentDetail({ tournamentId, user }) {
                     type="button"
                     onClick={() => {
                       setRegistrationCloseError(null);
-                      setActiveTab('players');
+                      selectTab('players');
                     }}
                     className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#94B4C1] bg-white px-3.5 py-2 text-xs font-bold text-[#213448] transition hover:bg-[#EAE0CF]/40"
                   >

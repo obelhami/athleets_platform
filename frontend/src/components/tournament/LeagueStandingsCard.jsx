@@ -44,19 +44,15 @@ export function LeagueStandingsCard({
     `${tournament.name} Standings (${standings.length} ${standings.length === 1 ? 'Team' : 'Teams'})`;
 
   return (
-    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
-      <div
-        className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 text-white sm:px-5 ${theme.groupHeaderBg}`}
-      >
+    <section className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-white px-4 py-3.5 sm:px-5">
         <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-[#94B4C1]">
-            {eyebrow}
-          </p>
-          <h3 className="mt-0.5 break-words text-sm font-extrabold tracking-tight sm:text-base">
+          <p className="text-xs font-medium text-[#547792]">{eyebrow}</p>
+          <h3 className="mt-0.5 break-words text-sm font-bold tracking-tight text-[#213448] sm:text-base">
             {headingText}
           </h3>
         </div>
-        <span className="shrink-0 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-[#EAE0CF]">
+        <span className="shrink-0 rounded-full border border-slate-200 bg-[#F7F9FB] px-2.5 py-0.5 text-[11px] font-semibold text-[#547792]">
           {matchesError
             ? 'Match Results Unavailable'
             : finishedCount > 0
@@ -124,15 +120,110 @@ export function LeagueStandingsCard({
             )
           )}
 
-          <p className="mb-2 text-[11px] font-medium text-[#547792] lg:hidden">
-            Swipe horizontally to view all standings columns &rarr;
-          </p>
+          {/* Mobile (<sm): intentionally designed readable standings rows (zero horizontal scroll) */}
+          <div data-testid="mobile-standings-list" className="divide-y divide-slate-100 sm:hidden">
+            {standings.map((row, index) => {
+              const rank = index + 1;
+              const isMine = myTeamId && row.teamId === myTeamId;
+              const showMedal = highlightTopThree && finishedCount > 0 && rank <= 3;
+              const isFinalChampion = showMedal && rank === 1 && tournament?.status === 'COMPLETED';
+              const rankBadgeClass =
+                showMedal && rank === 1
+                  ? 'bg-[#d4af6a] text-white'
+                  : showMedal && rank === 2
+                    ? 'bg-slate-400 text-white'
+                    : showMedal && rank === 3
+                      ? 'bg-[#c48f65] text-white'
+                      : 'bg-slate-100 text-[#213448]';
 
+              return (
+                <div
+                  key={`mobile-${row.teamId}`}
+                  data-rank={rank}
+                  className={`space-y-2 py-3 first:pt-1 last:pb-1 ${
+                    isMine ? '-mx-2 rounded-xl bg-[#EAE0CF]/35 px-2' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold ${rankBadgeClass}`}
+                      >
+                        {rank}
+                      </span>
+                      <TeamCrest team={row.team} size="sm" />
+                      <div className="min-w-0">
+                        {onSelectTeam ? (
+                          <button
+                            type="button"
+                            onClick={() => onSelectTeam(row.teamId)}
+                            className="block max-w-full truncate text-left text-sm font-bold text-[#213448]"
+                          >
+                            {row.team?.name || 'Club'}
+                          </button>
+                        ) : (
+                          <p className="truncate text-sm font-bold text-[#213448]">
+                            {row.team?.name || 'Club'}
+                          </p>
+                        )}
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                          {showMedal && rank === 1 && (
+                            <span className="rounded bg-[#EAE0CF] px-1.5 py-0.5 font-bold uppercase text-[#213448]">
+                              {isFinalChampion ? 'Champion' : 'Leader'}
+                            </span>
+                          )}
+                          {isMine && (
+                            <span className="rounded bg-[#213448] px-1.5 py-0.5 font-bold uppercase text-[#EAE0CF]">
+                              My Club
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0 rounded-xl bg-[#213448] px-2.5 py-1 text-center text-[#EAE0CF]">
+                      <span className="block text-[9px] font-semibold uppercase leading-none text-[#94B4C1]">
+                        Pts
+                      </span>
+                      <span className="text-sm font-extrabold tabular-nums">{row.points}</span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-1.5 pl-8 text-center text-[11px]">
+                    <div className="rounded-lg bg-[#F7F9FB] px-1.5 py-1.5">
+                      <span className="block text-[9px] font-semibold uppercase text-[#547792]">P</span>
+                      <span className="whitespace-nowrap font-bold tabular-nums text-[#213448]">{row.played}</span>
+                    </div>
+                    <div className="rounded-lg bg-[#F7F9FB] px-1.5 py-1.5">
+                      <span className="block text-[9px] font-semibold uppercase text-[#547792]">W-D-L</span>
+                      <span className="whitespace-nowrap font-bold tabular-nums text-[#213448]">
+                        {row.won}-{row.drawn}-{row.lost}
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-[#F7F9FB] px-1.5 py-1.5">
+                      <span className="block text-[9px] font-semibold uppercase text-[#547792]">Goals</span>
+                      <span className="whitespace-nowrap font-bold tabular-nums text-[#213448]">
+                        {row.goalsFor}:{row.goalsAgainst}
+                      </span>
+                    </div>
+                    <div className="rounded-lg bg-[#F7F9FB] px-1.5 py-1.5">
+                      <span className="block text-[9px] font-semibold uppercase text-[#547792]">GD</span>
+                      <span className="whitespace-nowrap font-bold tabular-nums text-[#213448]">
+                        {row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Tablet & Desktop (sm+): clean full standings table */}
           <div
             role="region"
             tabIndex={0}
             aria-label={`${headingText} table`}
-            className="-mx-1 overflow-x-auto rounded-lg px-1 focus:outline-none focus:ring-2 focus:ring-[#94B4C1]"
+            className="hidden overflow-x-auto rounded-lg focus:outline-none focus:ring-2 focus:ring-[#94B4C1] sm:block"
           >
             <table className="w-full min-w-[480px] border-collapse text-left text-xs sm:text-sm lg:min-w-[640px]">
               <thead>

@@ -2,20 +2,23 @@ import { useMemo, useState } from 'react';
 import { Button } from '../Button';
 import { Input } from '../Input';
 import {
+  ROLES,
   canAssignCaptain,
   canCreateGroups,
   canCreateTeams,
   canManageTournamentConfig,
+  canManageTournamentForUser,
   isTeamCaptainForUser,
   isTournamentOrganizer,
 } from '../../utils/permissions';
-import { PlayerAvatar } from './TournamentVisuals';
+import { PlayerAvatar, TeamCrest } from './TournamentVisuals';
 import { FootballPlayerCard } from './FootballPlayerCard';
 import { TournamentLifecyclePanel } from './TournamentLifecyclePanel';
 import { buildCaptainCandidatesForTeam } from './selectors/AssignCaptainModal';
 import { GroupSelect } from './selectors/GroupSelect';
 import { PlayerSelect } from './selectors/PlayerSelect';
 import { TeamSelect } from './selectors/TeamSelect';
+import { TeamLogoPicker } from './selectors/TeamLogoPicker';
 
 const MATCH_STAGES = [
   'LIGA',
@@ -50,6 +53,7 @@ export function ManagementTab({
   setTeamName,
   teamLogoUrl,
   setTeamLogoUrl,
+  takenLogos = [],
   initialCaptainId,
   setInitialCaptainId,
   eligiblePlayers = [],
@@ -78,6 +82,8 @@ export function ManagementTab({
   assignGroupSuccess,
   onAssignTeamToGroup,
   onRequestRemoveTeamFromGroup,
+  onOpenEditTeamModal,
+  onRequestDeleteTeam,
   // Assign Captain
   captainTeamId,
   setCaptainTeamId,
@@ -116,6 +122,7 @@ export function ManagementTab({
   matchError,
   matchSuccess,
   onCreateMatch,
+  onRequestDeleteMatch,
   onOpenPlayer,
   playerStatsById = {},
   playerCardThemesById = {},
@@ -132,11 +139,13 @@ export function ManagementTab({
   const groupsComplete = !isLeague && targetGroupCount > 0 && groups.length >= targetGroupCount;
   const missingGroupsCount =
     !isLeague && targetGroupCount > 0 ? Math.max(0, targetGroupCount - groups.length) : 0;
+  const canManageThisTournament = canManageTournamentForUser(user, tournament);
   const isOrganizer = isTournamentOrganizer(user.role);
-  const allowCreateTeams = canCreateTeams(user.role);
-  const allowCreateGroups = canCreateGroups(user.role) && !isLeague;
-  const allowAssignCaptain = canAssignCaptain(user.role);
-  const allowConfig = canManageTournamentConfig(user.role);
+  const allowCreateTeams = canCreateTeams(user.role) && canManageThisTournament;
+  const allowCreateGroups = canCreateGroups(user.role) && canManageThisTournament && !isLeague;
+  const allowAssignCaptain = canAssignCaptain(user.role) && canManageThisTournament;
+  const allowConfig = canManageTournamentConfig(user.role) && canManageThisTournament;
+  const isCancelledTournament = tournament?.status === 'CANCELLED';
 
   const captainTargetTeam = teams.find((t) => t.id === captainTeamId) || null;
   const currentCaptain = getTeamCaptainMember(captainTargetTeam);
@@ -158,15 +167,8 @@ export function ManagementTab({
   );
 
   const captainCandidates = useMemo(
-    () =>
-      buildCaptainCandidatesForTeam(
-        captainTargetTeam,
-        teams,
-        tournament?.campus,
-        eligiblePlayers,
-        tournament?.maxPlayersPerTeam
-      ),
-    [captainTargetTeam, teams, tournament?.campus, eligiblePlayers, tournament?.maxPlayersPerTeam]
+    () => buildCaptainCandidatesForTeam(captainTargetTeam, tournament?.campus),
+    [captainTargetTeam, tournament?.campus]
   );
 
   const selectedCaptainPlayer = useMemo(
@@ -375,13 +377,10 @@ export function ManagementTab({
 
       {!isTournamentOwner && (
         <div className="rounded-2xl border border-amber-300 bg-amber-50/80 px-4 py-3.5 text-xs leading-relaxed text-amber-950">
-          <span className="font-bold">Backend Ownership Restriction:</span> Currently{' '}
-          <code>POST /api/tournaments/:id/teams</code>, <code>PUT .../captain</code>, and{' '}
-          <code>PATCH .../market</code> require <code>tournament.bdsId === req.user.id</code> and{' '}
-          <code>tournament.campus === req.user.campus</code> (even for SUPER_USER).{' '}
-          {isLeague
-            ? 'Matches allow SUPER_USER across tournaments.'
-            : 'Groups and Matches allow SUPER_USER across tournaments.'}
+          <span className="font-bold">Campus Access Restriction:</span> This tournament belongs to{' '}
+          <strong>{tournament?.campus || 'another campus'}</strong>. As BDS, you can view it and
+          fully manage all tournaments, clubs, logos, groups, matches, and markets within your own
+          campus ({user?.campus || 'your campus'}).
         </div>
       )}
 
@@ -435,13 +434,17 @@ export function ManagementTab({
                 placeholder="Atlas Lions 1337"
                 required
               />
-              <Input
-                id="mgmt-team-logo"
-                label="Crest / Logo URL (optional)"
-                value={teamLogoUrl}
-                onChange={(e) => setTeamLogoUrl(e.target.value)}
-                placeholder="https://..."
-              />
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-[#213448]">Club Crest / Logo</p>
+                <TeamLogoPicker
+                  idPrefix="mgmt-team-logo"
+                  teamName={teamName}
+                  value={teamLogoUrl}
+                  onChange={setTeamLogoUrl}
+                  takenLogos={takenLogos}
+                  disabled={creatingTeam || tournament.status !== 'REGISTRATION'}
+                />
+              </div>
 
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -562,33 +565,41 @@ export function ManagementTab({
 
                   <PlayerSelect
                     id="mgmt-captain-player-select"
-                    label="Select Eligible Player"
-                    helperText={`Includes ${captainTargetTeam.name} squad members and unassigned ${tournament.campus} students.`}
+                    label="Select Eligible Team Member"
+                    helperText={`Only existing active members of ${captainTargetTeam.name} can be designated as captain.`}
                     players={captainCandidates}
                     value={captainCandidateId}
                     onChange={(playerId) => {
                       setCaptainCandidateId(playerId);
                       setConfirmingCaptain(false);
                     }}
-                    loading={loadingCaptainTeam || loadingEligiblePlayers}
+                    loading={loadingCaptainTeam}
                     error={eligiblePlayersError}
                     onRetry={onRefreshEligiblePlayers}
-                    disabled={tournament.status !== 'REGISTRATION' || assigningCaptain}
-                    emptyTitle={`No eligible players available for ${tournament.campus}`}
-                    emptyDescription="All active students from this campus are already assigned to clubs in this tournament or have not logged in yet."
+                    disabled={isCancelledTournament || assigningCaptain}
+                    emptyTitle={`No eligible members in ${captainTargetTeam.name}`}
+                    emptyDescription="Add an eligible player to this team's squad first before assigning or changing its captain."
                   />
 
                   {confirmingCaptain && selectedCaptainPlayer && (
                     <div className="rounded-xl border-2 border-[#547792] bg-[#EAE0CF]/40 p-3.5 text-xs text-[#213448]">
-                      <p className="font-bold uppercase tracking-wider">Confirm Assignment</p>
+                      <p className="font-bold uppercase tracking-wider">
+                        {currentCaptain ? 'Confirm Captain Replacement' : 'Confirm Assignment'}
+                      </p>
                       <p className="mt-1 text-sm">
-                        Assign{' '}
+                        {currentCaptain ? 'Replace current captain with' : 'Assign'}{' '}
                         <strong>
                           {`${selectedCaptainPlayer.firstName || ''} ${selectedCaptainPlayer.lastName || ''}`.trim() ||
                             selectedCaptainPlayer.intraLogin}
                         </strong>{' '}
                         as captain of <strong>{captainTargetTeam.name}</strong>?
                       </p>
+                      {currentCaptain?.user && (
+                        <p className="mt-1 text-xs text-[#547792]">
+                          {currentCaptain.user.firstName} {currentCaptain.user.lastName} will remain
+                          on the squad as a regular player.
+                        </p>
+                      )}
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Button
                           size="sm"
@@ -599,7 +610,11 @@ export function ManagementTab({
                             setConfirmingCaptain(false);
                           }}
                         >
-                          {assigningCaptain ? 'Assigning...' : 'Confirm Assign Captain'}
+                          {assigningCaptain
+                            ? 'Updating...'
+                            : currentCaptain
+                              ? 'Confirm Change Captain'
+                              : 'Confirm Assign Captain'}
                         </Button>
                         <Button
                           size="sm"
@@ -619,12 +634,12 @@ export function ManagementTab({
                       type="button"
                       disabled={
                         !captainCandidateId ||
-                        tournament.status !== 'REGISTRATION' ||
+                        isCancelledTournament ||
                         assigningCaptain
                       }
                       onClick={() => setConfirmingCaptain(true)}
                     >
-                      Review &amp; Assign Captain
+                      {currentCaptain ? 'Review & Change Captain' : 'Review & Assign Captain'}
                     </Button>
                   )}
                 </>
@@ -633,6 +648,72 @@ export function ManagementTab({
           </section>
         )}
       </div>
+
+      {/* Registered Clubs Management (Edit Club & Logo / Remove Team for LIGA & GROUPS) */}
+      {allowCreateTeams && teams.length > 0 && (onOpenEditTeamModal || onRequestDeleteTeam) && (
+        <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
+          <div className="border-b border-slate-100 pb-3">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
+              Club Directory Control
+            </p>
+            <h3 className="mt-0.5 text-base font-extrabold text-[#213448]">
+              Manage Registered Clubs ({teams.length})
+            </h3>
+            <p className="mt-0.5 text-xs text-[#547792]">
+              Edit club names, update unique tournament crests, or remove a club from{' '}
+              {tournament?.name || 'this tournament'}.
+            </p>
+          </div>
+
+          <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {teams.map((t) => {
+              const captainMember = getTeamCaptainMember(t);
+              const groupLabel = !isLeague && resolveGroupName ? resolveGroupName(t.groupId) : '';
+              return (
+                <div
+                  key={t.id}
+                  className="flex min-w-0 items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-[#F7F9FB] px-3 py-2.5"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <TeamCrest team={t} size="sm" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-extrabold text-[#213448]">{t.name}</p>
+                      <p className="truncate text-[11px] text-[#547792]">
+                        {t._count?.members ?? t.members?.length ?? 0} players
+                        {groupLabel ? ` · ${groupLabel}` : ''}
+                        {captainMember?.user
+                          ? ` · Capt: ${captainMember.user.firstName || captainMember.user.intraLogin}`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {onOpenEditTeamModal && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenEditTeamModal(t)}
+                        className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#213448] transition hover:border-[#94B4C1]"
+                      >
+                        Edit
+                      </button>
+                    )}
+                    {onRequestDeleteTeam && (
+                      <button
+                        type="button"
+                        data-testid={`mgmt-delete-team-btn-${t.id}`}
+                        onClick={() => onRequestDeleteTeam(t)}
+                        className="cursor-pointer rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 transition hover:bg-red-100"
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Row 2: Group Draw (Auto-groups complete -> hide manual Create Group form) */}
       {allowCreateGroups && (
@@ -973,9 +1054,21 @@ export function ManagementTab({
                     <span className="font-bold text-[#213448]">
                       {m.homeTeam?.name || 'Home'} vs {m.awayTeam?.name || 'Away'}
                     </span>
-                    <span className="text-[#547792]">
-                      {m.stage} · Rd {m.roundNumber}
-                    </span>
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-[#547792]">
+                        {m.stage} · Rd {m.roundNumber}
+                      </span>
+                      {canManageConfig && typeof onRequestDeleteMatch === 'function' && (
+                        <button
+                          type="button"
+                          onClick={() => onRequestDeleteMatch(m)}
+                          data-testid={`mgmt-delete-match-${m.id}`}
+                          className="cursor-pointer rounded-md border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-bold text-red-700 transition hover:border-red-300 hover:bg-red-100"
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
