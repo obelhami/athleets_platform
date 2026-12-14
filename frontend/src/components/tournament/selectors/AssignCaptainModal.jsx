@@ -1,39 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  assignTeamCaptain,
-  getTeamRoster,
-  getTournamentEligiblePlayers,
-} from '../../../services/auth';
+import { assignTeamCaptain, getTeamRoster } from '../../../services/auth';
 import { Button } from '../../Button';
 import { PlayerAvatar, TeamCrest } from '../TournamentVisuals';
 import { PlayerSelect } from './PlayerSelect';
 
 /**
- * Builds the normalized list of real player candidates for captain assignment,
- * matching backend rules in tournament.controller.js (assignTeamCaptain):
- * 1. Existing non-captain members of targetTeam can be promoted to CAPTAIN.
- * 2. Unassigned eligible same-campus players (from GET /:tournamentId/eligible-players)
- *    can be added & assigned as CAPTAIN if the team has remaining roster capacity.
- * 3. Current captain of targetTeam is shown as unavailable ("Current Captain").
- * 4. Players already on a different team in this tournament are shown as unavailable.
+ * Builds the normalized list of eligible squad members of targetTeam for captain assignment:
+ * - Only existing active same-campus members of targetTeam can be assigned/promoted to CAPTAIN.
+ * - Current captain of targetTeam is shown clearly as "Current Captain" (disabled).
+ * - Non-members and players on other teams are excluded.
  */
-export function buildCaptainCandidatesForTeam(
-  targetTeam,
-  allTeams,
-  tournamentCampus,
-  eligiblePlayers = [],
-  maxPlayersPerTeam = null
-) {
+export function buildCaptainCandidatesForTeam(targetTeam, tournamentCampus) {
   if (!targetTeam) return [];
 
   const candidates = [];
   const seenIds = new Set();
 
-  const currentCount = targetTeam.members?.length ?? targetTeam.rosterCount ?? 0;
-  const resolvedMax = targetTeam.maxPlayersPerTeam || maxPlayersPerTeam || null;
-  const isTeamFull = Boolean(resolvedMax && currentCount >= resolvedMax);
-
-  // 1. Existing members of the target team
   for (const member of targetTeam.members || []) {
     const u = member.user;
     const id = u?.id || member.userId;
@@ -64,55 +46,6 @@ export function buildCaptainCandidatesForTeam(
     });
   }
 
-  // 2. Unassigned eligible campus players (backend assignTeamCaptain adds & promotes them)
-  for (const player of eligiblePlayers || []) {
-    if (!player?.id || seenIds.has(player.id)) continue;
-    seenIds.add(player.id);
-
-    candidates.push({
-      id: player.id,
-      firstName: player.firstName || '',
-      lastName: player.lastName || '',
-      intraLogin: player.intraLogin || '',
-      email: '',
-      avatarUrl: player.avatarUrl || null,
-      campus: player.campus || tournamentCampus || '',
-      currentTeamId: null,
-      currentTeamName: '',
-      teamRole: null,
-      isUnassigned: true,
-      disabled: isTeamFull,
-      disabledReason: isTeamFull ? 'Team Full' : null,
-    });
-  }
-
-  // 3. Members on OTHER teams in this tournament (unavailable per backend 409)
-  for (const otherTeam of allTeams || []) {
-    if (!otherTeam || otherTeam.id === targetTeam.id) continue;
-    for (const member of otherTeam.members || []) {
-      const u = member.user;
-      const id = u?.id || member.userId;
-      if (!id || seenIds.has(id)) continue;
-      seenIds.add(id);
-
-      candidates.push({
-        id,
-        firstName: u?.firstName || '',
-        lastName: u?.lastName || '',
-        intraLogin: u?.intraLogin || '',
-        email: u?.email || '',
-        avatarUrl: u?.avatarUrl || null,
-        campus: u?.campus || '',
-        currentTeamId: otherTeam.id,
-        currentTeamName: otherTeam.name,
-        teamRole: member.role,
-        isUnassigned: false,
-        disabled: true,
-        disabledReason: `On ${otherTeam.name}`,
-      });
-    }
-  }
-
   return candidates;
 }
 
@@ -120,12 +53,10 @@ export function AssignCaptainModal({
   open,
   tournament,
   team,
-  allTeams = [],
   onClose,
   onAssigned,
 }) {
   const [liveTeam, setLiveTeam] = useState(team || null);
-  const [eligiblePlayers, setEligiblePlayers] = useState([]);
   const [loadingPlayers, setLoadingPlayers] = useState(false);
   const [loadError, setLoadError] = useState('');
 
@@ -140,16 +71,12 @@ export function AssignCaptainModal({
     setLoadingPlayers(true);
     setLoadError('');
     try {
-      const [rosterData, eligibleData] = await Promise.all([
-        getTeamRoster(tournament.id, team.id),
-        getTournamentEligiblePlayers(tournament.id),
-      ]);
+      const rosterData = await getTeamRoster(tournament.id, team.id);
       if (rosterData?.team) {
         setLiveTeam((prev) => ({ ...(prev || {}), ...rosterData.team }));
       }
-      setEligiblePlayers(eligibleData?.players || []);
     } catch (err) {
-      setLoadError(err.message || 'Failed to load eligible players.');
+      setLoadError(err.message || 'Failed to load team squad members.');
     } finally {
       setLoadingPlayers(false);
     }
@@ -158,7 +85,6 @@ export function AssignCaptainModal({
   useEffect(() => {
     if (!open || !team?.id) return;
     setLiveTeam(team);
-    setEligiblePlayers([]);
     setSelectedPlayerId('');
     setSelectedPlayer(null);
     setConfirming(false);
@@ -176,22 +102,16 @@ export function AssignCaptainModal({
   }, [open, submitting, onClose]);
 
   const candidates = useMemo(
-    () =>
-      buildCaptainCandidatesForTeam(
-        liveTeam || team,
-        allTeams,
-        tournament?.campus,
-        eligiblePlayers,
-        tournament?.maxPlayersPerTeam
-      ),
-    [liveTeam, team, allTeams, tournament?.campus, eligiblePlayers, tournament?.maxPlayersPerTeam]
+    () => buildCaptainCandidatesForTeam(liveTeam || team, tournament?.campus),
+    [liveTeam, team, tournament?.campus]
   );
 
   if (!open || !team) return null;
 
   const activeTeam = liveTeam || team;
   const currentCaptain = (activeTeam.members || []).find((m) => m.role === 'CAPTAIN') || null;
-  const isRegistrationOpen = tournament?.status === 'REGISTRATION';
+  const isCancelled = tournament?.status === 'CANCELLED';
+  const hasCurrentCaptain = Boolean(currentCaptain?.user);
 
   async function handleConfirmAssign() {
     if (submitting || !selectedPlayerId || !tournament?.id || !activeTeam?.id) return;
@@ -234,7 +154,7 @@ export function AssignCaptainModal({
                 Team Leadership Assignment
               </p>
               <h3 id="assign-captain-modal-title" className="truncate text-base font-extrabold text-white">
-                Assign Captain · {activeTeam.name}
+                {hasCurrentCaptain ? 'Change Captain' : 'Assign Captain'} · {activeTeam.name}
               </h3>
             </div>
           </div>
@@ -279,13 +199,13 @@ export function AssignCaptainModal({
             </span>
           </div>
 
-          {!isRegistrationOpen && (
+          {isCancelled && (
             <div
               role="alert"
               className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-950"
             >
-              This tournament is currently in <strong>{tournament?.status}</strong> status. Captain
-              assignments are only permitted during <strong>REGISTRATION</strong>.
+              This tournament is <strong>CANCELLED</strong>. Captain assignments are disabled for
+              cancelled tournaments.
             </div>
           )}
 
@@ -298,11 +218,11 @@ export function AssignCaptainModal({
             </div>
           )}
 
-          {/* Player Selection Interface powered by live roster + eligible-players endpoint */}
+          {/* Player Selection Interface powered strictly by live team roster */}
           <PlayerSelect
             id="modal-captain-player-select"
-            label="Select Eligible Player"
-            helperText={`Choose an existing ${activeTeam.name} member or an unassigned ${tournament?.campus || ''} campus student.`}
+            label="Select Eligible Team Member"
+            helperText={`Only existing active members of ${activeTeam.name} can be designated as captain.`}
             players={candidates}
             value={selectedPlayerId}
             onChange={(id, playerObj) => {
@@ -314,36 +234,33 @@ export function AssignCaptainModal({
             loading={loadingPlayers}
             error={loadError}
             onRetry={fetchCandidates}
-            disabled={!isRegistrationOpen || submitting}
-            emptyTitle={`No eligible players available for ${tournament?.campus || 'this'} campus`}
-            emptyDescription="All active students from this campus are either already assigned to teams in this tournament or no player accounts have signed in via 42 Intra yet."
+            disabled={isCancelled || submitting}
+            emptyTitle={`No eligible members in ${activeTeam.name}`}
+            emptyDescription="Add an eligible player to this team's squad first before assigning or changing its captain."
           />
 
           {/* Confirmation Step Before Submitting */}
           {confirming && selectedPlayer && (
-            <div className="rounded-xl border-2 border-[#547792] bg-[#EAE0CF]/40 p-4">
+            <div
+              data-testid="assign-captain-confirm-box"
+              className="rounded-xl border-2 border-[#547792] bg-[#EAE0CF]/40 p-4"
+            >
               <p className="text-xs font-bold uppercase tracking-wider text-[#213448]">
-                Confirm Captain Assignment
+                {hasCurrentCaptain ? 'Confirm Captain Replacement' : 'Confirm Captain Assignment'}
               </p>
               <p className="mt-1.5 text-sm leading-relaxed text-[#213448]">
-                Assign{' '}
+                {hasCurrentCaptain ? 'Replace current captain with' : 'Assign'}{' '}
                 <strong>
                   {`${selectedPlayer.firstName || ''} ${selectedPlayer.lastName || ''}`.trim() ||
                     selectedPlayer.intraLogin}
                 </strong>
-                {selectedPlayer.intraLogin ? ` (@${selectedPlayer.intraLogin})` : ''} as the
-                designated captain of <strong>{activeTeam.name}</strong>?
+                {selectedPlayer.intraLogin ? ` (@${selectedPlayer.intraLogin})` : ''} as captain of{' '}
+                <strong>{activeTeam.name}</strong>?
               </p>
-              {selectedPlayer.isUnassigned && (
-                <p className="mt-1 text-xs text-[#547792]">
-                  This unassigned player will be automatically added to {activeTeam.name}&apos;s
-                  roster as Captain.
-                </p>
-              )}
               {currentCaptain?.user && (
                 <p className="mt-1 text-xs text-[#547792]">
                   {currentCaptain.user.firstName} {currentCaptain.user.lastName} will automatically
-                  become a regular squad player.
+                  become a regular squad player while keeping their team membership.
                 </p>
               )}
             </div>
@@ -373,8 +290,9 @@ export function AssignCaptainModal({
             <Button
               type="button"
               size="sm"
+              data-testid="assign-captain-review-btn"
               className="sm:!w-auto"
-              disabled={!selectedPlayerId || !isRegistrationOpen || loadingPlayers}
+              disabled={!selectedPlayerId || isCancelled || loadingPlayers}
               onClick={() => setConfirming(true)}
             >
               Review &amp; Continue
@@ -383,11 +301,16 @@ export function AssignCaptainModal({
             <Button
               type="button"
               size="sm"
+              data-testid="assign-captain-confirm-btn"
               className="sm:!w-auto"
               loading={submitting}
               onClick={handleConfirmAssign}
             >
-              {submitting ? 'Assigning Captain...' : 'Confirm Assign Captain'}
+              {submitting
+                ? 'Updating Captain...'
+                : hasCurrentCaptain
+                  ? 'Confirm Change Captain'
+                  : 'Confirm Assign Captain'}
             </Button>
           )}
         </div>

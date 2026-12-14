@@ -1,119 +1,23 @@
 import { prisma } from '../lib/prisma.js';
 import { getActiveMarketSession } from '../services/marketSessionService.js';
+import { authorizeTeamRosterAction, isValidUuid } from '../utils/teamAuthorization.js';
 
 const USER_PUBLIC_SELECT = {
 	id: true,
 	firstName: true,
 	lastName: true,
 	intraLogin: true,
-	email: true,
 	avatarUrl: true,
 	campus: true,
 };
 
-/**
-	* Helper: Verifies the tournament exists, is open for roster edits,
-	* and that `captainUserId` is the CAPTAIN of `teamId` in `tournamentId`.
-*/
-async function verifyCaptainAndTournament(tournamentId, teamId, captainUserId) {
-	const tournament = await prisma.tournament.findUnique({
-		where: { id: tournamentId },
-	});
-
-	if (!tournament) {
-		return { error: { status: 404, message: 'Tournament not found.' } };
-	}
-
-	if (![ 'REGISTRATION'].includes(tournament.status)) {
-		return {
-			error: {
-				status: 400,
-				message: 'Roster changes are locked once the tournament has started.',
-			},
-		};
-	}
-
-	const team = await prisma.team.findFirst({
-		where: { id: teamId, tournamentId },
-	});
-
-	if (!team) {
-		return { error: { status: 404, message: 'Team not found in this tournament.' } };
-	}
-
-	const captainMembership = await prisma.teamMember.findFirst({
-		where: {
-			tournamentId,
-			teamId,
-			userId: captainUserId,
-			role: 'CAPTAIN',
-		},
-	});
-
-	if (!captainMembership) {
-		return {
-			error: {
-				status: 403,
-				message: 'Only the designated captain of this team can manage its roster.',
-			},
-		};
-	}
-
-	return { tournament, team };
-}
-
 async function verifyRosterManager(tournamentId, teamId, user, reqActionRequiresCaptain = false) {
-	const tournament = await prisma.tournament.findUnique({
-		where: { id: tournamentId },
+	return authorizeTeamRosterAction({
+		tournamentId,
+		teamId,
+		user,
+		requireCaptainForPlayer: reqActionRequiresCaptain,
 	});
-
-	if (!tournament) {
-		return { error: { status: 404, message: 'Tournament not found.' } };
-	}
-
-	const team = await prisma.team.findFirst({
-		where: { id: teamId, tournamentId },
-	});
-
-	if (!team) {
-		return { error: { status: 404, message: 'Team not found in this tournament.' } };
-	}
-
-	if (user.role === 'SUPER_USER') {
-		return { tournament, team };
-	}
-
-	if (user.role === 'BDS') {
-		if (tournament.bdsId !== user.id) {
-			return { error: { status: 403, message: 'You are not authorized to manage teams in this tournament.' } };
-		}
-		return { tournament, team };
-	}
-
-	if (user.role === 'PLAYER') {
-		const captainMembership = await prisma.teamMember.findFirst({
-			where: {
-				tournamentId,
-				teamId,
-				userId: user.id,
-				role: 'CAPTAIN',
-			},
-		});
-		if (reqActionRequiresCaptain && !captainMembership) {
-			return { error: { status: 403, message: 'Only the designated captain of this team can manage its roster.' } };
-		}
-		if (!reqActionRequiresCaptain) {
-			const membership = captainMembership || await prisma.teamMember.findFirst({
-				where: { tournamentId, teamId, userId: user.id },
-			});
-			if (!membership) {
-				return { error: { status: 403, message: 'You are not a member of this team.' } };
-			}
-		}
-		return { tournament, team };
-	}
-
-	return { error: { status: 403, message: 'You do not have permission to manage this roster.' } };
 }
 
 /**
@@ -192,9 +96,10 @@ export async function addTeamMember(req, res) {
 			});
 		}
 
-		if (userId !== undefined && typeof userId !== 'string') {
-			return res.status(400).json({ message: 'userId must be a valid string.' });
+		if (userId !== undefined && userId !== null && userId !== '' && !isValidUuid(userId)) {
+			return res.status(400).json({ message: 'userId must be a valid UUID.' });
 		}
+		const cleanTargetUserId = userId ? isValidUuid(userId) : null;
 		if (intraLogin !== undefined && typeof intraLogin !== 'string') {
 			return res.status(400).json({ message: 'intraLogin must be a valid string.' });
 		}
@@ -226,8 +131,8 @@ export async function addTeamMember(req, res) {
 		}
 
 		// 2. Locate target player by ID or 42 intraLogin
-		const targetPlayer = userId
-			? await prisma.user.findUnique({ where: { id: userId } })
+		const targetPlayer = cleanTargetUserId
+			? await prisma.user.findUnique({ where: { id: cleanTargetUserId } })
 			: await prisma.user.findUnique({ where: { intraLogin: intraLogin.trim().toLowerCase() } });
 
 		if (!targetPlayer || targetPlayer.role !== 'PLAYER' || targetPlayer.status !== 'ACTIVE') {
@@ -325,7 +230,11 @@ export async function addTeamMember(req, res) {
  */
 export async function removeTeamMember(req, res) {
 	try {
-		const { tournamentId, teamId, memberUserId } = req.params;
+		const { tournamentId, teamId } = req.params;
+		const memberUserId = isValidUuid(req.params.memberUserId);
+		if (!memberUserId) {
+			return res.status(400).json({ message: 'Invalid member user ID.' });
+		}
 
 		// 1. Verify role and tournament scope
 		const check = await verifyRosterManager(tournamentId, teamId, req.user, true);

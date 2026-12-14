@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Button } from '../Button';
 import {
   combineLocalDateAndTimeToIso,
   formatMatchKickoff,
+  getFinishedMatchWeightClasses,
   getMatchDisplayStatus,
   getMatchStatusBadge,
   splitIsoToLocalDateAndTime,
@@ -22,12 +23,18 @@ export function MatchCard({
   canSchedule = false,
   myTeamId = '',
   onSaveSchedule,
+  onDeleteMatch,
+  isNextUpcoming = false,
 }) {
+  const location = useLocation();
   const displayStatus = getMatchDisplayStatus(match);
   const statusBadge = getMatchStatusBadge(displayStatus);
   const kickoff = formatMatchKickoff(match.scheduledAt);
-  const showScore = displayStatus === 'LIVE' || displayStatus === 'FINISHED';
+  const isLive = displayStatus === 'LIVE';
+  const showScore = isLive || displayStatus === 'FINISHED';
   const isLocked = ['LIVE', 'FINISHED', 'CANCELLED'].includes(displayStatus);
+  const { homeNameClass, awayNameClass, homeScoreClass, awayScoreClass } =
+    getFinishedMatchWeightClasses(match);
   const involvesMyTeam =
     Boolean(myTeamId) && (match.homeTeamId === myTeamId || match.awayTeamId === myTeamId);
 
@@ -94,122 +101,158 @@ export function MatchCard({
 
   return (
     <article
-      className={`min-w-0 overflow-hidden rounded-2xl border bg-white shadow-2xs transition ${
-        involvesMyTeam
-          ? 'border-[#213448] ring-2 ring-[#94B4C1]/45'
-          : displayStatus === 'UNSCHEDULED'
-            ? 'border-amber-200/90'
-            : 'border-slate-200'
+      className={`min-w-0 overflow-hidden rounded-2xl border transition ${
+        isLive
+          ? 'border-emerald-300 bg-emerald-50/35 ring-1 ring-emerald-200/80'
+          : involvesMyTeam
+            ? 'border-[#213448] bg-white shadow-2xs ring-2 ring-[#94B4C1]/45'
+            : isNextUpcoming
+              ? 'border-[#547792] bg-white shadow-2xs ring-1 ring-[#94B4C1]/40'
+              : displayStatus === 'UNSCHEDULED'
+                ? 'border-amber-200/90 bg-white shadow-2xs'
+                : 'border-slate-200 bg-white shadow-2xs'
       }`}
     >
-      {/* Match Broadcast Strip */}
+      {/* Clean Fixture Header Strip */}
       <div
-        className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-[11px] font-bold text-white sm:px-4 ${theme.groupHeaderBg}`}
+        className={`flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2.5 text-xs sm:px-4 ${
+          isLive
+            ? 'border-emerald-200/70 bg-emerald-50/75'
+            : 'border-slate-100 bg-[#F7F9FB]/80'
+        }`}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="break-words">
+          <span className="break-words font-semibold text-[#213448]">
             {stageLabel} · Round {match.roundNumber}
           </span>
           {match.legNumber && (
-            <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-[#EAE0CF]">
+            <span className="rounded-md bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-semibold text-[#213448]">
               Leg {match.legNumber}
             </span>
           )}
           {!isLeague && match.group?.name && (
-            <span className="rounded bg-[#EAE0CF]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#EAE0CF]">
+            <span className="rounded-md bg-[#EAE0CF]/70 px-1.5 py-0.5 text-[10px] font-semibold text-[#213448]">
               {match.group.name}
             </span>
           )}
         </div>
 
-        <span
-          className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${statusBadge.headerClasses}`}
-        >
-          {statusBadge.shortLabel}
-        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {isNextUpcoming && !isLive && (
+            <span className="rounded-full border border-[#94B4C1] bg-[#EAE0CF] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#213448]">
+              Next Up
+            </span>
+          )}
+          {isLive ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+              <span className="h-1.5 w-1.5 rounded-full bg-white motion-safe:animate-pulse" />
+              Live
+            </span>
+          ) : (
+            <span
+              className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${statusBadge.classes}`}
+            >
+              {statusBadge.shortLabel}
+            </span>
+          )}
+        </div>
       </div>
 
-      {/* Teams & Scoreboard */}
+      {/* Teams & Scoreboard (Clickable link directly to Match Center) */}
       <div className="p-3.5 sm:p-4">
-        {/* Mobile (<sm): clean two-row fixture scoreboard so long team names never collide */}
-        <div className="space-y-2 sm:hidden">
-          <div className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <TeamCrest team={match.homeTeam} size="sm" />
-              <div className="min-w-0">
-                <p className="line-clamp-2 break-words text-sm font-extrabold leading-tight text-[#213448]">
+        <Link
+          to={`/dashboard/matches/${match.id}`}
+          state={{ returnTo: location.pathname }}
+          className="group block rounded-xl focus:outline-none focus:ring-2 focus:ring-[#94B4C1]/60"
+        >
+          {/* Mobile (<sm): clean two-row fixture scoreboard */}
+          <div className="space-y-2 sm:hidden">
+            <div
+              className={`flex items-center justify-between gap-2.5 rounded-xl px-3 py-2 ${
+                isLive ? 'bg-white/90' : 'bg-[#F7F9FB]'
+              }`}
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <TeamCrest team={match.homeTeam} size="sm" />
+                <p
+                  className={`line-clamp-2 break-words text-sm leading-tight text-[#213448] group-hover:underline ${homeNameClass}`}
+                >
                   {match.homeTeam?.name || 'Home Club'}
                 </p>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">
-                  Home{myTeamId && match.homeTeamId === myTeamId ? ' · My Club' : ''}
-                </p>
               </div>
+              {showScore ? (
+                <span
+                  className={`shrink-0 rounded-lg px-2.5 py-1 text-sm tabular-nums ${homeScoreClass} ${
+                    isLive ? 'bg-emerald-700 text-white' : 'bg-[#213448] text-[#EAE0CF]'
+                  }`}
+                >
+                  {match.homeScore ?? 0}
+                </span>
+              ) : null}
             </div>
-            {showScore ? (
-              <span className="shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-sm font-extrabold text-[#EAE0CF]">
-                {match.homeScore ?? 0}
-              </span>
-            ) : (
-              <span className="shrink-0 rounded-md bg-slate-200/70 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#547792]">
-                H
-              </span>
-            )}
-          </div>
 
-          <div className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <TeamCrest team={match.awayTeam} size="sm" />
-              <div className="min-w-0">
-                <p className="line-clamp-2 break-words text-sm font-extrabold leading-tight text-[#213448]">
+            <div
+              className={`flex items-center justify-between gap-2.5 rounded-xl px-3 py-2 ${
+                isLive ? 'bg-white/90' : 'bg-[#F7F9FB]'
+              }`}
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <TeamCrest team={match.awayTeam} size="sm" />
+                <p
+                  className={`line-clamp-2 break-words text-sm leading-tight text-[#213448] group-hover:underline ${awayNameClass}`}
+                >
                   {match.awayTeam?.name || 'Away Club'}
                 </p>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">
-                  Away{myTeamId && match.awayTeamId === myTeamId ? ' · My Club' : ''}
-                </p>
               </div>
+              {showScore ? (
+                <span
+                  className={`shrink-0 rounded-lg px-2.5 py-1 text-sm tabular-nums ${awayScoreClass} ${
+                    isLive ? 'bg-emerald-700 text-white' : 'bg-[#213448] text-[#EAE0CF]'
+                  }`}
+                >
+                  {match.awayScore ?? 0}
+                </span>
+              ) : null}
             </div>
-            {showScore ? (
-              <span className="shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-sm font-extrabold text-[#EAE0CF]">
-                {match.awayScore ?? 0}
-              </span>
-            ) : (
-              <span className="shrink-0 rounded-md bg-slate-200/70 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#547792]">
-                A
-              </span>
-            )}
           </div>
-        </div>
 
-        {/* Tablet & Desktop (sm+): spacious 3-column broadcast scoreboard */}
-        <div className="hidden items-center gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <TeamCrest team={match.homeTeam} size="sm" />
-            <div className="min-w-0">
-              <p className="line-clamp-2 break-words text-sm font-extrabold leading-snug text-[#213448]">
+          {/* Tablet & Desktop (sm+): clean 3-column scoreboard */}
+          <div className="hidden items-center gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+            <div className="flex min-w-0 items-center justify-end gap-2.5 text-right">
+              <p
+                className={`line-clamp-2 break-words text-sm leading-snug text-[#213448] group-hover:underline ${homeNameClass}`}
+              >
                 {match.homeTeam?.name || 'Home Club'}
               </p>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">
-                Home{myTeamId && match.homeTeamId === myTeamId ? ' · My Club' : ''}
-              </p>
+              <TeamCrest team={match.homeTeam} size="sm" />
             </div>
-          </div>
 
-          <div className="w-fit shrink-0 justify-self-center rounded-xl bg-[#213448] px-3.5 py-1.5 text-center text-xs font-extrabold tracking-wider text-[#EAE0CF]">
-            {showScore ? `${match.homeScore ?? 0} – ${match.awayScore ?? 0}` : 'VS'}
-          </div>
+            <div
+              className={`w-fit shrink-0 justify-self-center rounded-xl px-3.5 py-1.5 text-center text-xs tracking-wider tabular-nums ${
+                isLive ? 'bg-emerald-700 text-white' : 'bg-[#213448] text-[#EAE0CF]'
+              }`}
+            >
+              {showScore ? (
+                <span className="inline-flex items-center gap-1">
+                  <span className={homeScoreClass}>{match.homeScore ?? 0}</span>
+                  <span className="font-normal opacity-80">–</span>
+                  <span className={awayScoreClass}>{match.awayScore ?? 0}</span>
+                </span>
+              ) : (
+                <span className="font-bold">vs</span>
+              )}
+            </div>
 
-          <div className="flex min-w-0 flex-row-reverse items-center justify-start gap-2.5">
-            <TeamCrest team={match.awayTeam} size="sm" />
-            <div className="min-w-0 text-right">
-              <p className="line-clamp-2 break-words text-sm font-extrabold leading-snug text-[#213448]">
+            <div className="flex min-w-0 items-center justify-start gap-2.5 text-left">
+              <TeamCrest team={match.awayTeam} size="sm" />
+              <p
+                className={`line-clamp-2 break-words text-sm leading-snug text-[#213448] group-hover:underline ${awayNameClass}`}
+              >
                 {match.awayTeam?.name || 'Away Club'}
               </p>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">
-                Away{myTeamId && match.awayTeamId === myTeamId ? ' · My Club' : ''}
-              </p>
             </div>
           </div>
-        </div>
+        </Link>
 
         {/* Schedule Row */}
         <div className="mt-3.5 flex flex-col gap-2.5 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
@@ -243,10 +286,21 @@ export function MatchCard({
           <div className="flex flex-col gap-2 min-[380px]:flex-row min-[380px]:flex-wrap min-[380px]:items-center sm:shrink-0">
             <Link
               to={`/dashboard/matches/${match.id}`}
+              state={{ returnTo: location.pathname }}
               className="inline-flex min-h-[36px] w-full items-center justify-center rounded-lg border border-[#94B4C1] bg-[#EAE0CF]/40 px-3 py-1.5 text-xs font-bold text-[#213448] transition hover:bg-[#EAE0CF] min-[380px]:w-auto"
             >
               {canSchedule && displayStatus !== 'FINISHED' ? 'Match Control →' : 'Match Center →'}
             </Link>
+            {canSchedule && displayStatus === 'FINISHED' && (
+              <Link
+                to={`/dashboard/matches/${match.id}`}
+                state={{ returnTo: location.pathname, openEditResult: true }}
+                data-testid="match-card-edit-result"
+                className="inline-flex min-h-[36px] w-full items-center justify-center rounded-lg border border-[#213448]/25 bg-white px-3 py-1.5 text-xs font-bold text-[#213448] transition hover:border-[#213448] hover:bg-[#F7F9FB] min-[380px]:w-auto"
+              >
+                Edit Result
+              </Link>
+            )}
             {canSchedule && !isLocked && !editing && (
               <Button
                 size="sm"
@@ -256,6 +310,17 @@ export function MatchCard({
               >
                 {kickoff ? 'Reschedule' : 'Schedule Match'}
               </Button>
+            )}
+            {canSchedule && typeof onDeleteMatch === 'function' && (
+              <button
+                type="button"
+                onClick={() => onDeleteMatch(match)}
+                data-testid={`delete-match-btn-${match.id}`}
+                aria-label={`Delete ${match.homeTeam?.name || 'Home'} vs ${match.awayTeam?.name || 'Away'}`}
+                className="inline-flex min-h-[36px] w-full cursor-pointer items-center justify-center rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 transition hover:border-red-300 hover:bg-red-100 min-[380px]:w-auto"
+              >
+                Delete
+              </button>
             )}
           </div>
         </div>

@@ -328,7 +328,7 @@ export function ToastProvider({ children }) {
       {/* Global In-App Confirmation Modal */}
       {confirmState && (
         <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-[#213448]/45 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-labelledby="athleets-confirm-title"
@@ -336,25 +336,25 @@ export function ToastProvider({ children }) {
           onClick={() => resolveConfirm(false)}
         >
           <div
-            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#94B4C1]/30 bg-[#213448] text-[#EAE0CF] shadow-2xl"
+            className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white text-[#213448] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3 border-b border-[#94B4C1]/15 px-5 py-4">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
               <div className="flex min-w-0 items-center gap-2.5">
                 <span
                   className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
                     confirmState.tone === 'danger'
-                      ? 'border-red-400/30 bg-red-500/15 text-red-300'
+                      ? 'border-red-200 bg-red-50 text-red-600'
                       : confirmState.tone === 'warning'
-                        ? 'border-amber-400/30 bg-amber-500/15 text-amber-300'
-                        : 'border-[#94B4C1]/30 bg-[#547792]/30 text-[#EAE0CF]'
+                        ? 'border-amber-200 bg-amber-50 text-amber-700'
+                        : 'border-[#94B4C1]/40 bg-[#EAE0CF]/45 text-[#213448]'
                   }`}
                 >
                   <ToastIcon type="warning" />
                 </span>
                 <h3
                   id="athleets-confirm-title"
-                  className="truncate text-base font-bold text-[#EAE0CF]"
+                  className="truncate text-base font-bold text-[#213448]"
                 >
                   {confirmState.title}
                 </h3>
@@ -363,7 +363,7 @@ export function ToastProvider({ children }) {
                 type="button"
                 onClick={() => resolveConfirm(false)}
                 aria-label="Close confirmation dialog"
-                className="cursor-pointer rounded-lg p-1.5 text-[#94B4C1] transition-colors hover:bg-white/10 hover:text-[#EAE0CF]"
+                className="cursor-pointer rounded-lg p-1.5 text-[#547792] transition-colors hover:bg-slate-100 hover:text-[#213448]"
               >
                 <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -372,17 +372,17 @@ export function ToastProvider({ children }) {
             </div>
 
             <div className="px-5 py-4">
-              <p className="break-words text-sm leading-relaxed text-[#EAE0CF]/85">
+              <p className="break-words text-sm leading-relaxed text-[#547792]">
                 {confirmState.message}
               </p>
             </div>
 
-            <div className="flex flex-col-reverse gap-2.5 border-t border-[#94B4C1]/15 bg-[#182736]/60 px-5 py-4 sm:flex-row sm:justify-end">
+            <div className="flex flex-col-reverse gap-2.5 border-t border-slate-100 bg-slate-50/70 px-5 py-4 sm:flex-row sm:justify-end">
               <button
                 type="button"
                 data-testid="confirm-dialog-cancel"
                 onClick={() => resolveConfirm(false)}
-                className="cursor-pointer rounded-xl border border-[#94B4C1]/25 bg-white/10 px-4 py-2.5 text-sm font-semibold text-[#EAE0CF] transition-colors hover:bg-white/15"
+                className="cursor-pointer rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-[#213448] transition-colors hover:bg-slate-100"
               >
                 {confirmState.cancelLabel}
               </button>
@@ -390,12 +390,12 @@ export function ToastProvider({ children }) {
                 type="button"
                 data-testid="confirm-dialog-confirm"
                 onClick={() => resolveConfirm(true)}
-                className={`cursor-pointer rounded-xl px-4 py-2.5 text-sm font-bold transition-colors ${
+                className={`cursor-pointer rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
                   confirmState.tone === 'danger'
-                    ? 'bg-red-600 text-white hover:bg-red-500'
+                    ? 'bg-red-600 text-white hover:bg-red-700'
                     : confirmState.tone === 'warning'
-                      ? 'bg-amber-500 text-[#182736] hover:bg-amber-400'
-                      : 'bg-[#EAE0CF] text-[#213448] hover:bg-white'
+                      ? 'bg-amber-500 text-white hover:bg-amber-600'
+                      : 'bg-[#213448] text-white hover:bg-[#2c445e]'
                 }`}
               >
                 {confirmState.confirmLabel}

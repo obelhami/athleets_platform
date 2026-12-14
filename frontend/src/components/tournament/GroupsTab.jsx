@@ -1,6 +1,7 @@
+import { useMemo, useState } from 'react';
 import { Button } from '../Button';
 import { Input } from '../Input';
-import { canCreateGroups } from '../../utils/permissions';
+import { canCreateGroups, canManageTournamentForUser } from '../../utils/permissions';
 import { GroupStandingsSection } from './GroupStandingsSection';
 import { PlayerAvatar, TeamCrest } from './TournamentVisuals';
 import { GroupSelect } from './selectors/GroupSelect';
@@ -44,12 +45,36 @@ export function GroupsTab({
   onViewTeamRoster,
   onOpenPlayer,
 }) {
-  const showGroupActions = canCreateGroups(user.role);
+  const showGroupActions = canCreateGroups(user.role) && canManageTournamentForUser(user, tournament);
   const targetGroupCount = Number(tournament.groupCount) || 0;
   const groupsComplete = targetGroupCount > 0 && groups.length >= targetGroupCount;
   const missingGroupsCount =
     targetGroupCount > 0 ? Math.max(0, targetGroupCount - groups.length) : 0;
   const unassignedTeams = teams.filter((t) => !t.groupId);
+  const [selectedGroupFilter, setSelectedGroupFilter] = useState('ALL');
+  const [collapsedGroupIds, setCollapsedGroupIds] = useState(() => new Set());
+
+  const sortedGroups = useMemo(
+    () =>
+      [...(groups || [])].sort((a, b) =>
+        (a?.name || '').localeCompare(b?.name || '', undefined, { numeric: true })
+      ),
+    [groups]
+  );
+
+  const visibleGroups =
+    selectedGroupFilter === 'ALL'
+      ? sortedGroups
+      : sortedGroups.filter((g) => g.id === selectedGroupFilter);
+
+  function toggleGroupExpand(groupId) {
+    setCollapsedGroupIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+  }
 
   return (
     <div className="space-y-6">
@@ -192,22 +217,51 @@ export function GroupsTab({
         </div>
       )}
 
-      {/* Professional Competition Groups Grid */}
+      {/* Competition Groups Navigation & Cards */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#547792]">
-              Official Competition Groups
-            </p>
-            <h3 className="text-lg font-extrabold tracking-tight text-[#213448]">
+            <h3 className="text-lg font-bold tracking-tight text-[#213448]">
               Group Stage ({groups.length}
               {tournament.groupCount ? ` / ${tournament.groupCount}` : ''})
             </h3>
           </div>
-          <p className="text-xs text-[#547792]">
-            View live group standings on the Overview tab.
-          </p>
+          {tournament.qualifiersCount > 0 && (
+            <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-[#547792]">
+              Top {tournament.qualifiersCount} advance to Knockouts
+            </span>
+          )}
         </div>
+
+        {sortedGroups.length > 1 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-200/80 bg-white px-4 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <button
+              type="button"
+              onClick={() => setSelectedGroupFilter('ALL')}
+              className={`min-h-[34px] shrink-0 cursor-pointer rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+                selectedGroupFilter === 'ALL'
+                  ? 'bg-[#213448] text-white'
+                  : 'border border-slate-200 bg-[#F7F9FB] text-[#547792] hover:text-[#213448]'
+              }`}
+            >
+              All Groups ({sortedGroups.length})
+            </button>
+            {sortedGroups.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setSelectedGroupFilter(g.id)}
+                className={`min-h-[34px] shrink-0 cursor-pointer rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+                  selectedGroupFilter === g.id
+                    ? 'bg-[#213448] text-white'
+                    : 'border border-slate-200 bg-[#F7F9FB] text-[#547792] hover:text-[#213448]'
+                }`}
+              >
+                {g.name}
+              </button>
+            ))}
+          </div>
+        )}
 
         {loadingGroups ? (
           <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-8 text-sm font-semibold text-[#547792]">
@@ -241,33 +295,42 @@ export function GroupsTab({
           </div>
         ) : (
           <div className="grid gap-5 md:grid-cols-2">
-            {groups.map((group) => {
+            {visibleGroups.map((group) => {
               const assignedTeams = (group.teams || [])
                 .map((gt) => {
                   const live = teams.find((t) => t.id === gt.id);
                   return live ? { ...gt, ...live } : gt;
                 })
                 .filter((team) => team.groupId === undefined || team.groupId === group.id);
+              const isExpanded = !collapsedGroupIds.has(group.id);
 
               return (
                 <section
                   key={group.id}
-                  className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs"
+                  className="min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white"
                 >
-                  <div
-                    className={`flex items-center justify-between gap-3 px-5 py-3.5 text-white ${theme.groupHeaderBg}`}
-                  >
+                  <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-white px-5 py-3.5">
                     <div className="min-w-0">
-                      <h4 className="truncate text-base font-extrabold tracking-tight">
+                      <h4 className="truncate text-base font-bold tracking-tight text-[#213448]">
                         {group.name}
                       </h4>
-                      <p className="truncate text-[11px] text-[#94B4C1]">{tournament.name}</p>
                     </div>
-                    <span className="shrink-0 rounded-full border border-white/25 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-[#EAE0CF]">
-                      {assignedTeams.length} {assignedTeams.length === 1 ? 'Club' : 'Clubs'}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="rounded-full border border-slate-200 bg-[#F7F9FB] px-2.5 py-0.5 text-[11px] font-semibold text-[#213448]">
+                        {assignedTeams.length} {assignedTeams.length === 1 ? 'Club' : 'Clubs'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleGroupExpand(group.id)}
+                        aria-expanded={isExpanded}
+                        className="cursor-pointer rounded-lg px-2 py-1 text-xs font-medium text-[#547792] transition hover:bg-slate-100 hover:text-[#213448]"
+                      >
+                        {isExpanded ? 'Collapse' : 'Expand'}
+                      </button>
+                    </div>
                   </div>
 
+                  {isExpanded && (
                   <div className="p-4">
                     {assignedTeams.length === 0 ? (
                       <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center text-xs text-[#547792]">
@@ -395,6 +458,7 @@ export function GroupsTab({
                       </div>
                     )}
                   </div>
+                  )}
                 </section>
               );
             })}

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
+import { ConfirmDeleteMatchModal } from '../../components/tournament/ConfirmDeleteMatchModal';
 import { TeamCrest } from '../../components/tournament/TournamentVisuals';
-import { getMatches } from '../../services/auth';
-import { formatMatchKickoff } from '../../utils/matchSchedule';
+import { useToast } from '../../context/ToastContext';
+import { deleteMatch, getMatches } from '../../services/auth';
+import { formatMatchKickoff, getFinishedMatchWeightClasses } from '../../utils/matchSchedule';
 import { ROLES } from '../../utils/permissions';
 
 const STATUS_BADGE_MAP = {
@@ -30,12 +32,16 @@ const STATUS_BADGE_MAP = {
 
 export function Matches() {
   const { user } = useOutletContext();
+  const { toast } = useToast();
   const [matches, setMatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [tournamentFilter, setTournamentFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingMatch, setDeletingMatch] = useState(false);
+  const [deleteMatchError, setDeleteMatchError] = useState('');
 
   const loadMatches = useCallback(async () => {
     setLoading(true);
@@ -92,75 +98,89 @@ export function Matches() {
 
   const canManageAny = user?.role === ROLES.SUPER_USER || user?.role === ROLES.BDS;
 
+  async function handleConfirmDeleteMatch(confirmCascade = false) {
+    if (!deleteTarget || deletingMatch) return;
+    setDeleteMatchError('');
+    setDeletingMatch(true);
+    try {
+      const res = await deleteMatch(deleteTarget.id, { confirmCascade });
+      const removedIds = new Set([
+        deleteTarget.id,
+        ...(Array.isArray(res?.deletedDownstreamIds) ? res.deletedDownstreamIds : []),
+      ]);
+      setMatches((prev) => prev.filter((m) => !removedIds.has(m.id)));
+      setDeleteTarget(null);
+      toast.success(res?.message || 'Match deleted successfully.');
+      await loadMatches();
+    } catch (err) {
+      const msg = err.message || 'Failed to delete match.';
+      setDeleteMatchError(msg);
+      toast.error(msg);
+    } finally {
+      setDeletingMatch(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
-      {/* Matchday Hero Header */}
-      <section className="relative overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-[#213448] via-[#2b4560] to-[#213448] px-5 py-6 text-white shadow-sm sm:px-7">
-        <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#94B4C1] via-[#EAE0CF] to-[#547792]" />
-        <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0 space-y-1.5">
-            <span className="inline-block rounded-full border border-[#94B4C1]/40 bg-white/10 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#EAE0CF]">
-              Athleets Match Center
-            </span>
-            <h2 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
-              Tournament Matches
-            </h2>
-            <p className="max-w-2xl text-xs leading-relaxed text-[#94B4C1] sm:text-sm">
-              {canManageAny
-                ? 'Select any match to open its live Match Control Center, record goals, assists, yellow and red cards, and finalize results.'
-                : 'Follow live match scores, kickoff schedules, timelines, goals, and official tournament results.'}
-            </p>
+      {/* Clean Page Header */}
+      <section className="flex flex-col gap-4 rounded-2xl border border-slate-200/80 bg-white p-5 lg:flex-row lg:items-center lg:justify-between sm:p-6">
+        <div className="min-w-0 space-y-1">
+          <h2 className="text-xl font-bold tracking-tight text-[#213448] sm:text-2xl">
+            Tournament Matches
+          </h2>
+          <p className="max-w-2xl text-sm text-[#547792]">
+            {canManageAny
+              ? 'Open any match to manage kick-off, live goals, assists, cards, and final results.'
+              : 'Follow live scores, scheduled kickoffs, timelines, and final results.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center divide-x divide-slate-200 rounded-xl border border-slate-200 bg-[#F7F9FB] text-xs">
+            <div className="px-3 py-2 text-center">
+              <span className="text-[#547792]">Live</span>
+              <span className="ml-1.5 font-bold text-emerald-600">{counts.live}</span>
+            </div>
+            <div className="px-3 py-2 text-center">
+              <span className="text-[#547792]">Scheduled</span>
+              <span className="ml-1.5 font-bold text-[#213448]">{counts.scheduled}</span>
+            </div>
+            <div className="px-3 py-2 text-center">
+              <span className="text-[#547792]">Finished</span>
+              <span className="ml-1.5 font-bold text-[#213448]">{counts.finished}</span>
+            </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2.5">
-            <div className="min-w-0 rounded-xl border border-white/15 bg-white/5 px-2.5 py-2 text-center sm:px-3.5">
-              <p className="truncate text-[9px] font-bold uppercase tracking-wider text-[#94B4C1] sm:text-[10px]">
-                Live
-              </p>
-              <p className="text-base font-extrabold text-emerald-300">{counts.live}</p>
-            </div>
-            <div className="min-w-0 rounded-xl border border-white/15 bg-white/5 px-2.5 py-2 text-center sm:px-3.5">
-              <p className="truncate text-[9px] font-bold uppercase tracking-wider text-[#94B4C1] sm:text-[10px]">
-                Scheduled
-              </p>
-              <p className="text-base font-extrabold text-[#EAE0CF]">{counts.scheduled}</p>
-            </div>
-            <div className="min-w-0 rounded-xl border border-white/15 bg-white/5 px-2.5 py-2 text-center sm:px-3.5">
-              <p className="truncate text-[9px] font-bold uppercase tracking-wider text-[#94B4C1] sm:text-[10px]">
-                Finished
-              </p>
-              <p className="text-base font-extrabold text-white">{counts.finished}</p>
-            </div>
-            <button
-              type="button"
-              onClick={loadMatches}
-              disabled={loading}
-              className="col-span-3 inline-flex min-h-[40px] items-center justify-center rounded-lg border border-white/25 bg-white/10 px-4 py-2 text-xs font-bold text-white transition hover:bg-white/20 disabled:opacity-60 sm:col-span-1"
-            >
-              {loading ? 'Syncing...' : 'Refresh'}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={loadMatches}
+            disabled={loading}
+            className="inline-flex min-h-[36px] cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#213448] transition hover:border-[#94B4C1] hover:bg-slate-50 disabled:opacity-60"
+          >
+            {loading ? 'Syncing...' : 'Refresh'}
+          </button>
         </div>
       </section>
 
       {/* Filters */}
-      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-5">
+      <section className="rounded-2xl border border-slate-200/80 bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5">
             {[
               { id: 'ALL', label: `All (${counts.total})` },
-              { id: 'LIVE', label: `LIVE (${counts.live})` },
-              { id: 'SCHEDULED', label: `SCHEDULED (${counts.scheduled})` },
-              { id: 'FINISHED', label: `FINISHED (${counts.finished})` },
+              { id: 'LIVE', label: `Live (${counts.live})` },
+              { id: 'SCHEDULED', label: `Scheduled (${counts.scheduled})` },
+              { id: 'FINISHED', label: `Finished (${counts.finished})` },
             ].map((pill) => (
               <button
                 key={pill.id}
                 type="button"
                 onClick={() => setStatusFilter(pill.id)}
-                className={`min-h-[36px] rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                className={`min-h-[34px] cursor-pointer rounded-full px-3.5 py-1 text-xs font-semibold transition ${
                   statusFilter === pill.id
-                    ? 'bg-[#213448] text-[#EAE0CF]'
-                    : 'border border-slate-200 bg-slate-50 text-[#547792] hover:border-[#94B4C1] hover:text-[#213448]'
+                    ? 'bg-[#213448] text-white'
+                    : 'border border-slate-200 bg-[#F7F9FB] text-[#547792] hover:border-[#94B4C1] hover:text-[#213448]'
                 }`}
               >
                 {pill.label}
@@ -175,14 +195,14 @@ export function Matches() {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search team or tournament..."
               aria-label="Search matches"
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#213448] placeholder:text-slate-400 focus:border-[#213448] focus:outline-none sm:w-52"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-[#213448] placeholder:text-slate-400 focus:border-[#547792] focus:outline-none focus:ring-3 focus:ring-[#94B4C1]/30 sm:w-52"
             />
             {tournamentOptions.length > 0 && (
               <select
                 value={tournamentFilter}
                 onChange={(e) => setTournamentFilter(e.target.value)}
                 aria-label="Filter by tournament"
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#213448] focus:border-[#213448] focus:outline-none sm:w-52"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-[#213448] focus:border-[#547792] focus:outline-none focus:ring-3 focus:ring-[#94B4C1]/30 sm:w-52"
               >
                 <option value="ALL">All Tournaments</option>
                 {tournamentOptions.map((t) => (
@@ -198,8 +218,8 @@ export function Matches() {
 
       {/* Matches Grid */}
       {loading ? (
-        <div className="flex min-h-[200px] items-center justify-center rounded-2xl border border-slate-200 bg-white p-8 shadow-2xs">
-          <div className="flex items-center gap-3 text-sm font-semibold text-[#547792]">
+        <div className="flex min-h-[200px] items-center justify-center rounded-2xl border border-slate-200/80 bg-white p-8">
+          <div className="flex items-center gap-3 text-sm font-medium text-[#547792]">
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#94B4C1] border-t-[#213448]" />
             Loading matches...
           </div>
@@ -213,14 +233,14 @@ export function Matches() {
           <button
             type="button"
             onClick={loadMatches}
-            className="text-xs font-bold underline hover:text-red-900"
+            className="cursor-pointer text-xs font-semibold underline hover:text-red-900"
           >
             Retry
           </button>
         </div>
       ) : filteredMatches.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
-          <p className="text-sm font-bold text-[#213448]">
+          <p className="text-sm font-semibold text-[#213448]">
             {matches.length === 0 ? 'No matches available yet' : 'No matches match your filters'}
           </p>
           <p className="mx-auto mt-1.5 max-w-lg text-xs leading-relaxed text-[#547792]">
@@ -235,130 +255,156 @@ export function Matches() {
             const statusMeta = STATUS_BADGE_MAP[match.status] || STATUS_BADGE_MAP.SCHEDULED;
             const kickoff = formatMatchKickoff(match.scheduledAt);
             const eventCount = match._count?.events ?? 0;
+            const { homeNameClass, awayNameClass, homeScoreClass, awayScoreClass } =
+              getFinishedMatchWeightClasses(match);
 
             return (
-              <Link
+              <article
                 key={match.id}
-                to={`/dashboard/matches/${match.id}`}
-                className={`group flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border bg-white shadow-2xs transition hover:shadow-md ${
+                className={`group flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border bg-white p-4 transition hover:border-[#94B4C1] hover:shadow-sm sm:p-5 ${
                   match.status === 'LIVE'
                     ? 'border-emerald-400 ring-2 ring-emerald-200/70'
-                    : 'border-slate-200 hover:border-[#547792]'
+                    : 'border-slate-200/80'
                 }`}
               >
-                {/* Top Competition Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-[#213448] px-3.5 py-2.5 text-white sm:px-4">
-                  <div className="min-w-0">
-                    <p className="truncate text-xs font-extrabold text-[#EAE0CF]">
-                      {match.tournament?.name || 'Tournament'}
-                      {match.group?.name ? ` · ${match.group.name}` : ''}
-                    </p>
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#94B4C1]">
-                      {(match.stage || 'MATCH').replace(/_/g, ' ')} · Round {match.roundNumber}
-                      {match.legNumber ? ` · Leg ${match.legNumber}` : ''}
-                    </p>
+                <Link to={`/dashboard/matches/${match.id}`} className="block focus:outline-none">
+                  {/* Clean Meta Row */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-[#213448]">
+                        {match.tournament?.name || 'Tournament'}
+                        {match.group?.name ? ` · ${match.group.name}` : ''}
+                      </p>
+                      <p className="text-[11px] text-[#547792]">
+                        {(match.stage || 'MATCH').replace(/_/g, ' ')} · Round {match.roundNumber}
+                        {match.legNumber ? ` · Leg ${match.legNumber}` : ''}
+                      </p>
+                    </div>
+
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${statusMeta.classes}`}
+                    >
+                      {match.status === 'LIVE' && (
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-600" />
+                      )}
+                      {statusMeta.label}
+                    </span>
                   </div>
 
-                  <span
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${statusMeta.classes}`}
-                  >
-                    {match.status === 'LIVE' && (
-                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-600" />
-                    )}
-                    {statusMeta.label}
-                  </span>
-                </div>
-
-                {/* Teams & Scoreboard */}
-                <div className="space-y-3.5 p-3.5 sm:space-y-4 sm:p-5">
-                  {/* Mobile (<sm): stacked club rows with crisp right-aligned scores */}
-                  <div className="space-y-2 sm:hidden">
-                    <div className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <TeamCrest team={match.homeTeam} size="sm" />
-                        <div className="min-w-0">
-                          <p className="line-clamp-2 break-words text-sm font-extrabold leading-tight text-[#213448]">
+                  {/* Teams & Scoreboard */}
+                  <div className="py-4">
+                    {/* Mobile (<sm): stacked rows */}
+                    <div className="space-y-2 sm:hidden">
+                      <div className="flex items-center justify-between gap-2.5 rounded-xl bg-[#F7F9FB] px-3 py-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <TeamCrest team={match.homeTeam} size="sm" />
+                          <p className={`line-clamp-2 break-words text-sm text-[#213448] ${homeNameClass}`}>
                             {match.homeTeam?.name || 'Home'}
                           </p>
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">
-                            Home
-                          </p>
                         </div>
+                        <span
+                          className={`shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-sm text-[#EAE0CF] tabular-nums ${homeScoreClass}`}
+                        >
+                          {match.homeScore ?? 0}
+                        </span>
                       </div>
-                      <span className="shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-base font-extrabold text-[#EAE0CF]">
-                        {match.homeScore ?? 0}
-                      </span>
-                    </div>
 
-                    <div className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <TeamCrest team={match.awayTeam} size="sm" />
-                        <div className="min-w-0">
-                          <p className="line-clamp-2 break-words text-sm font-extrabold leading-tight text-[#213448]">
+                      <div className="flex items-center justify-between gap-2.5 rounded-xl bg-[#F7F9FB] px-3 py-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <TeamCrest team={match.awayTeam} size="sm" />
+                          <p className={`line-clamp-2 break-words text-sm text-[#213448] ${awayNameClass}`}>
                             {match.awayTeam?.name || 'Away'}
                           </p>
-                          <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">
-                            Away
-                          </p>
                         </div>
+                        <span
+                          className={`shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-sm text-[#EAE0CF] tabular-nums ${awayScoreClass}`}
+                        >
+                          {match.awayScore ?? 0}
+                        </span>
                       </div>
-                      <span className="shrink-0 rounded-lg bg-[#213448] px-2.5 py-1 text-base font-extrabold text-[#EAE0CF]">
-                        {match.awayScore ?? 0}
-                      </span>
                     </div>
-                  </div>
 
-                  {/* Tablet & Desktop (sm+): broadcast 3-column scoreboard */}
-                  <div className="hidden items-center gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <TeamCrest team={match.homeTeam} size="md" />
-                      <div className="min-w-0">
-                        <p className="line-clamp-2 break-words text-sm font-extrabold leading-snug text-[#213448]">
+                    {/* Tablet & Desktop (sm+): clean 3-column scoreboard */}
+                    <div className="hidden items-center gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+                      <div className="flex min-w-0 items-center justify-end gap-2.5 text-right">
+                        <p
+                          className={`line-clamp-2 break-words text-sm leading-snug text-[#213448] ${homeNameClass}`}
+                        >
                           {match.homeTeam?.name || 'Home'}
                         </p>
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">
-                          Home
-                        </p>
+                        <TeamCrest team={match.homeTeam} size="sm" />
                       </div>
-                    </div>
 
-                    <div className="shrink-0 justify-self-center rounded-xl bg-[#213448] px-4 py-2 text-center shadow-xs">
-                      <span className="text-lg font-extrabold tracking-wider text-[#EAE0CF]">
-                        {match.homeScore ?? 0} – {match.awayScore ?? 0}
-                      </span>
-                    </div>
+                      <div className="shrink-0 justify-self-center rounded-xl bg-[#213448] px-3.5 py-1.5 text-center">
+                        <span className="inline-flex items-center gap-1 text-sm tracking-wider text-[#EAE0CF] tabular-nums">
+                          <span className={homeScoreClass}>{match.homeScore ?? 0}</span>
+                          <span className="font-normal opacity-80">–</span>
+                          <span className={awayScoreClass}>{match.awayScore ?? 0}</span>
+                        </span>
+                      </div>
 
-                    <div className="flex min-w-0 flex-row-reverse items-center justify-start gap-2.5">
-                      <TeamCrest team={match.awayTeam} size="md" />
-                      <div className="min-w-0 text-right">
-                        <p className="line-clamp-2 break-words text-sm font-extrabold leading-snug text-[#213448]">
+                      <div className="flex min-w-0 items-center justify-start gap-2.5 text-left">
+                        <TeamCrest team={match.awayTeam} size="sm" />
+                        <p
+                          className={`line-clamp-2 break-words text-sm leading-snug text-[#213448] ${awayNameClass}`}
+                        >
                           {match.awayTeam?.name || 'Away'}
                         </p>
-                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#547792]">
-                          Away
-                        </p>
                       </div>
                     </div>
                   </div>
+                </Link>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
-                    <span className="font-semibold text-[#547792]">
-                      {kickoff ? kickoff.full : 'Not scheduled yet'}
-                      {eventCount > 0 ? ` · ${eventCount} event${eventCount === 1 ? '' : 's'}` : ''}
-                    </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
+                  <span className="text-[#547792]">
+                    {kickoff ? kickoff.full : 'Not scheduled yet'}
+                    {eventCount > 0 ? ` · ${eventCount} event${eventCount === 1 ? '' : 's'}` : ''}
+                  </span>
 
-                    <span className="font-extrabold text-[#213448] transition group-hover:translate-x-0.5">
+                  <div className="flex items-center gap-2.5">
+                    <Link
+                      to={`/dashboard/matches/${match.id}`}
+                      className="font-semibold text-[#213448] transition-transform group-hover:translate-x-0.5"
+                    >
                       {match.canManage && match.status !== 'FINISHED'
-                        ? 'Manage Match →'
-                        : 'Open Match Center →'}
-                    </span>
+                        ? 'Manage match →'
+                        : 'Open match →'}
+                    </Link>
+
+                    {canManageAny && match.canManage && (
+                      <button
+                        type="button"
+                        data-testid={`matches-page-delete-${match.id}`}
+                        onClick={() => {
+                          setDeleteMatchError('');
+                          setDeleteTarget(match);
+                        }}
+                        className="cursor-pointer rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-700 transition hover:border-red-300 hover:bg-red-100"
+                      >
+                        Delete
+                      </button>
+                    )}
                   </div>
                 </div>
-              </Link>
+              </article>
             );
           })}
         </div>
       )}
+
+      <ConfirmDeleteMatchModal
+        open={Boolean(deleteTarget)}
+        match={deleteTarget}
+        deleting={deletingMatch}
+        error={deleteMatchError}
+        onConfirm={handleConfirmDeleteMatch}
+        onCancel={() => {
+          if (!deletingMatch) {
+            setDeleteMatchError('');
+            setDeleteTarget(null);
+          }
+        }}
+      />
     </div>
   );
 }

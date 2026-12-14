@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma.js';
 import { generateInvitationToken } from '../utils/token.js';
 import { sendBDSInvitation } from '../services/emailService.js';
+import { isValidUuid } from '../utils/teamAuthorization.js';
 
 function getBDSRequestStatus(request) {
     if (request.invitationUsedAt) {
@@ -147,7 +148,12 @@ export async function getApprovedBDS(req, res) {
 
 export async function acceptBDSRequest(req, res) {
     try {
-        const { id } = req.params;
+        const id = isValidUuid(req.params.id);
+        if (!id) {
+            return res.status(400).json({
+                message: 'Invalid BDS request ID.',
+            });
+        }
 
         // 1. Find pending BDS request
         const request = await prisma.bDSTemp.findUnique({
@@ -253,7 +259,12 @@ export async function acceptBDSRequest(req, res) {
 
 export async function deleteBDSRequest(req, res) {
     try {
-        const { id } = req.params;
+        const id = isValidUuid(req.params.id);
+        if (!id) {
+            return res.status(400).json({
+                message: 'Invalid BDS request ID.',
+            });
+        }
 
         const request = await prisma.bDSTemp.findUnique({
             where: { id },

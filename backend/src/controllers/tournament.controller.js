@@ -1,10 +1,16 @@
 import { prisma } from '../lib/prisma.js';
 import { formatMatchResponse } from '../utils/fixtureGenerator.js';
+import {
+    ALLOWED_CAMPUSES,
+    PUBLIC_TOURNAMENT_STATUSES,
+    canManageTournamentScope,
+    canViewTournamentScope,
+    isValidUuid,
+} from '../utils/teamAuthorization.js';
 
 const VALID_FORMATS = ['LIGA', 'GROUPS'];
 const VALID_DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
 const TIME_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const SAFE_PLAYER_SELECT = {
     id: true,
@@ -16,9 +22,7 @@ const SAFE_PLAYER_SELECT = {
 };
 
 function validateTournamentIdParam(rawId) {
-    if (typeof rawId !== 'string') return null;
-    const trimmed = rawId.trim();
-    return UUID_REGEX.test(trimmed) ? trimmed : null;
+    return isValidUuid(rawId);
 }
 
 async function ensureLeagueGroup(tx, tournamentId) {
@@ -72,9 +76,10 @@ export async function getTournaments(req, res) {
         let where = {};
 
         if (req.user.role === 'BDS') {
-            where = req.user.campus
-                ? { OR: [{ bdsId: req.user.id }, { campus: req.user.campus }] }
-                : { bdsId: req.user.id };
+            if (!req.user.campus) {
+                return res.status(200).json({ tournaments: [] });
+            }
+            where = { campus: req.user.campus };
         } else if (req.user.role === 'PLAYER') {
             if (!req.user.campus) {
                 return res.status(200).json({ tournaments: [] });
@@ -85,6 +90,7 @@ export async function getTournaments(req, res) {
             };
         }
 
+        const isPlayer = req.user.role === 'PLAYER';
         const tournaments = await prisma.tournament.findMany({
             where,
             orderBy: { createdAt: 'desc' },
@@ -94,7 +100,7 @@ export async function getTournaments(req, res) {
                         id: true,
                         firstName: true,
                         lastName: true,
-                        email: true,
+                        ...(isPlayer ? {} : { email: true }),
                         campus: true,
                     },
                 },
@@ -116,23 +122,12 @@ export async function getTournaments(req, res) {
     }
 }
 
+function canManageCampusTournament(user, tournament) {
+    return canManageTournamentScope(user, tournament);
+}
+
 function canViewTournament(user, tournament) {
-    if (!user || !tournament) return false;
-    if (user.role === 'SUPER_USER') return true;
-    if (user.role === 'BDS') {
-        return (
-            tournament.bdsId === user.id ||
-            (Boolean(user.campus) && tournament.campus === user.campus)
-        );
-    }
-    if (user.role === 'PLAYER') {
-        return (
-            Boolean(user.campus) &&
-            tournament.campus === user.campus &&
-            ['REGISTRATION', 'READY_TO_START', 'ONGOING', 'COMPLETED'].includes(tournament.status)
-        );
-    }
-    return false;
+    return canViewTournamentScope(user, tournament);
 }
 
 /**
@@ -413,6 +408,7 @@ export async function getTournamentPlayers(req, res) {
                     select: {
                         id: true,
                         name: true,
+                        logoUrl: true,
                         groupId: true,
                         group: {
                             select: {
@@ -445,6 +441,7 @@ export async function getTournamentPlayers(req, res) {
                 joinedAt: membership.joinedAt,
                 teamId: membership.team?.id || membership.teamId,
                 teamName: membership.team?.name || '',
+                teamLogoUrl: membership.team?.logoUrl || null,
                 groupId: isLeague ? null : (membership.team?.group?.id || membership.team?.groupId || null),
                 groupName: isLeague ? null : (membership.team?.group?.name || null),
             });
@@ -583,9 +580,20 @@ export async function createTournament(req, res) {
 
         // 3. Validate name, campus, format, startDate
         const trimmedName = typeof name === 'string' ? name.trim() : '';
-        if (!trimmedName || trimmedName.length < 2) {
+        if (!trimmedName || trimmedName.length < 2 || trimmedName.length > 100) {
             return res.status(400).json({
-                message: "Tournament name is required (at least 2 characters).",
+                message: "Tournament name must be between 2 and 100 characters.",
+            });
+        }
+
+        if (
+            req.user.role === 'BDS' &&
+            typeof campus === 'string' &&
+            campus.trim() &&
+            campus.trim() !== (req.user.campus || '').trim()
+        ) {
+            return res.status(403).json({
+                message: "BDS accounts can only create tournaments for their assigned campus.",
             });
         }
 
@@ -593,9 +601,9 @@ export async function createTournament(req, res) {
             ? (req.user.campus || '').trim()
             : (typeof campus === 'string' && campus.trim() ? campus.trim() : (req.user.campus || '').trim());
 
-        if (!resolvedCampus) {
+        if (!resolvedCampus || !ALLOWED_CAMPUSES.has(resolvedCampus)) {
             return res.status(400).json({
-                message: "Tournament campus is required.",
+                message: "Please select a valid 1337 campus.",
             });
         }
 
@@ -740,12 +748,14 @@ export async function createTournament(req, res) {
     }
 }
 
+const CURATED_TEAM_LOGO_PATH_REGEX = /^\/team-logos\/[a-z0-9-]+\.svg$/;
+
 function validateLogoUrl(rawLogoUrl) {
 	if (rawLogoUrl === undefined || rawLogoUrl === null || rawLogoUrl === '') {
 		return { value: null };
 	}
 	if (typeof rawLogoUrl !== 'string') {
-		return { error: 'logoUrl must be a valid HTTPS URL.' };
+		return { error: 'logoUrl must be a valid club logo asset or HTTPS URL.' };
 	}
 	const trimmed = rawLogoUrl.trim();
 	if (!trimmed) {
@@ -754,14 +764,145 @@ function validateLogoUrl(rawLogoUrl) {
 	if (trimmed.length > 500) {
 		return { error: 'logoUrl must not exceed 500 characters.' };
 	}
+	if (CURATED_TEAM_LOGO_PATH_REGEX.test(trimmed)) {
+		return { value: trimmed };
+	}
 	try {
 		const parsed = new URL(trimmed);
 		if (parsed.protocol !== 'https:') {
-			return { error: 'logoUrl must use the https:// protocol.' };
+			return { error: 'logoUrl must use a library crest or the https:// protocol.' };
 		}
 		return { value: parsed.toString() };
 	} catch {
-		return { error: 'logoUrl must be a valid https:// URL.' };
+		return { error: 'logoUrl must be a valid club crest or https:// URL.' };
+	}
+}
+
+class LogoTakenError extends Error {
+	constructor(owner) {
+		const ownerLabel = owner?.name
+			? `"${owner.name}"${owner.tournament?.name ? ` (${owner.tournament.name})` : ''}`
+			: 'another team';
+		super(`This club logo is already taken by ${ownerLabel}. Please select a different crest.`);
+		this.code = 'LOGO_ALREADY_TAKEN';
+		this.takenBy = owner
+			? {
+				teamId: owner.id,
+				teamName: owner.name,
+				tournamentId: owner.tournamentId,
+				tournamentName: owner.tournament?.name || '',
+			}
+			: null;
+	}
+}
+
+function getLogoLockKey(tournamentId, logoUrl) {
+	const keyStr = `${tournamentId}:${logoUrl}`;
+	let hash = 0;
+	for (let i = 0; i < keyStr.length; i += 1) {
+		hash = (hash * 33 + keyStr.charCodeAt(i)) | 0;
+	}
+	return 8400000 + Math.abs(hash % 1000000);
+}
+
+async function assertLogoAvailableOrLock(tx, tournamentId, logoUrl, excludeTeamId = null) {
+	if (!logoUrl) return;
+	await tx.$executeRaw`SELECT pg_advisory_xact_lock(${getLogoLockKey(tournamentId, logoUrl)})`;
+	const existing = await tx.team.findFirst({
+		where: {
+			tournamentId,
+			logoUrl,
+			...(excludeTeamId ? { id: { not: excludeTeamId } } : {}),
+		},
+		select: {
+			id: true,
+			name: true,
+			tournamentId: true,
+			tournament: { select: { name: true } },
+		},
+	});
+	if (existing) {
+		throw new LogoTakenError(existing);
+	}
+}
+
+/**
+ * GET /api/tournaments/logos/availability?tournamentId=<uuid>
+ * Returns reserved club logos scoped strictly to the requested tournament.
+ */
+export async function getTeamLogoAvailability(req, res) {
+	try {
+		const rawTournamentId = req.query?.tournamentId;
+		let where = { logoUrl: { not: null } };
+
+		if (rawTournamentId) {
+			const cleanTournamentId = validateTournamentIdParam(String(rawTournamentId));
+			if (!cleanTournamentId) {
+				return res.status(400).json({ message: 'Invalid tournamentId filter.' });
+			}
+
+			const tournament = await prisma.tournament.findUnique({
+				where: { id: cleanTournamentId },
+				select: { id: true, campus: true, status: true, bdsId: true },
+			});
+			if (!tournament) {
+				return res.status(404).json({ message: 'Tournament not found.' });
+			}
+			if (!canViewTournament(req.user, tournament)) {
+				return res.status(403).json({
+					message: 'You are not allowed to view logo availability for this tournament.',
+				});
+			}
+			where = { tournamentId: cleanTournamentId, logoUrl: { not: null } };
+		} else if (req.user.role === 'BDS') {
+			if (!req.user.campus) {
+				return res.status(200).json({ takenLogos: [] });
+			}
+			where = {
+				logoUrl: { not: null },
+				tournament: { campus: req.user.campus },
+			};
+		} else if (req.user.role === 'PLAYER') {
+			if (!req.user.campus) {
+				return res.status(200).json({ takenLogos: [] });
+			}
+			where = {
+				logoUrl: { not: null },
+				tournament: {
+					campus: req.user.campus,
+					status: { in: PUBLIC_TOURNAMENT_STATUSES },
+				},
+			};
+		}
+
+		const teams = await prisma.team.findMany({
+			where,
+			orderBy: { createdAt: 'asc' },
+			select: {
+				id: true,
+				name: true,
+				logoUrl: true,
+				tournamentId: true,
+				tournament: {
+					select: {
+						name: true,
+					},
+				},
+			},
+		});
+
+		return res.status(200).json({
+			takenLogos: teams.map((t) => ({
+				logoUrl: t.logoUrl,
+				teamId: t.id,
+				teamName: t.name,
+				tournamentId: t.tournamentId,
+				tournamentName: t.tournament?.name || '',
+			})),
+		});
+	} catch (error) {
+		console.error('Get team logo availability error:', error);
+		return res.status(500).json({ message: 'Failed to load club logo availability.' });
 	}
 }
 
@@ -812,10 +953,7 @@ export async function createTournamentTeam(req, res) {
 			return res.status(404).json({ message: 'Tournament not found' });
 		}
 
-		if (
-			req.user.role === 'BDS' &&
-			(tournament.bdsId !== req.user.id || tournament.campus !== req.user.campus)
-		) {
+		if (!canManageCampusTournament(req.user, tournament)) {
 			return res.status(403).json({ message: 'You can only manage tournaments in your campus' });
 		}
 
@@ -854,6 +992,10 @@ export async function createTournamentTeam(req, res) {
 			const currentTeamCount = await tx.team.count({ where: { tournamentId } });
 			if (currentTeamCount >= tournament.teamCount) {
 				throw new Error('TEAM_LIMIT_REACHED');
+			}
+
+			if (logoCheck.value) {
+				await assertLogoAvailableOrLock(tx, tournamentId, logoCheck.value);
 			}
 
 			let leagueGroupId = null;
@@ -907,12 +1049,36 @@ export async function createTournamentTeam(req, res) {
 			team,
 		});
 	} catch (error) {
+		if (error instanceof LogoTakenError) {
+			return res.status(409).json({
+				code: error.code,
+				message: error.message,
+				...(error.takenBy ? { takenBy: error.takenBy } : {}),
+			});
+		}
 		if (error.message === 'TEAM_LIMIT_REACHED') {
 			return res.status(400).json({
 				message: 'Maximum team limit reached for this tournament.',
 			});
 		}
 		if (error.code === 'P2002') {
+			if (req.body?.logoUrl) {
+				const trimmedLogo = String(req.body.logoUrl).trim();
+				const owner = trimmedLogo
+					? await prisma.team.findFirst({
+						where: { tournamentId: req.params.tournamentId, logoUrl: trimmedLogo },
+						select: { id: true, name: true, tournamentId: true, tournament: { select: { name: true } } },
+					}).catch(() => null)
+					: null;
+				if (owner) {
+					const errPayload = new LogoTakenError(owner);
+					return res.status(409).json({
+						code: errPayload.code,
+						message: errPayload.message,
+						takenBy: errPayload.takenBy,
+					});
+				}
+			}
 			return res.status(409).json({ message: 'A team with this name already exists in the tournament' });
 		}
 		console.error('Create team error:', error?.message || error);
@@ -921,20 +1087,502 @@ export async function createTournamentTeam(req, res) {
 }
 
 /**
+ * PATCH /api/tournaments/:tournamentId/teams/:teamId
+ * SUPER_USER or owning campus BDS updates a team's name and/or logoUrl across any non-cancelled tournament status.
+ * Body: { name?: string, logoUrl?: string | null }
+ */
+export async function updateTournamentTeam(req, res) {
+	try {
+		const tournamentId = validateTournamentIdParam(req.params.tournamentId);
+		const teamId = validateTournamentIdParam(req.params.teamId);
+		if (!tournamentId || !teamId) {
+			return res.status(400).json({ message: 'Invalid tournament or team ID.' });
+		}
+
+		const { name, logoUrl } = req.body || {};
+		const updateData = {};
+
+		if (name !== undefined) {
+			if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 80) {
+				return res.status(400).json({ message: 'Team name must be between 2 and 80 characters.' });
+			}
+			updateData.name = name.trim();
+		}
+
+		if (logoUrl !== undefined) {
+			const logoCheck = validateLogoUrl(logoUrl);
+			if (logoCheck.error) {
+				return res.status(400).json({ message: logoCheck.error });
+			}
+			updateData.logoUrl = logoCheck.value;
+		}
+
+		if (Object.keys(updateData).length === 0) {
+			return res.status(400).json({ message: 'Provide a team name or logoUrl to update.' });
+		}
+
+		const tournament = await prisma.tournament.findUnique({
+			where: { id: tournamentId },
+			select: {
+				id: true,
+				campus: true,
+				bdsId: true,
+				status: true,
+				minPlayersPerTeam: true,
+				maxPlayersPerTeam: true,
+			},
+		});
+
+		if (!tournament) {
+			return res.status(404).json({ message: 'Tournament not found.' });
+		}
+
+		if (!canManageCampusTournament(req.user, tournament)) {
+			return res.status(403).json({ message: 'You can only manage teams in your own campus tournament.' });
+		}
+
+		if (tournament.status === 'CANCELLED') {
+			return res.status(400).json({ message: 'Cannot modify teams in a cancelled tournament.' });
+		}
+
+		const existingTeam = await prisma.team.findFirst({
+			where: { id: teamId, tournamentId },
+			select: { id: true },
+		});
+
+		if (!existingTeam) {
+			return res.status(404).json({ message: 'Team not found in this tournament.' });
+		}
+
+		const updatedTeam = await prisma.$transaction(async (tx) => {
+			if (updateData.logoUrl) {
+				await assertLogoAvailableOrLock(tx, tournamentId, updateData.logoUrl, teamId);
+			}
+
+			return tx.team.update({
+				where: { id: teamId },
+				data: updateData,
+				include: {
+					group: {
+						select: {
+							id: true,
+							name: true,
+						},
+					},
+					members: {
+						orderBy: [{ role: 'asc' }, { joinedAt: 'asc' }],
+						select: {
+							id: true,
+							role: true,
+							userId: true,
+							joinedAt: true,
+							user: { select: SAFE_PLAYER_SELECT },
+						},
+					},
+				},
+			});
+		});
+
+		return res.status(200).json({
+			message: 'Team updated successfully.',
+			team: {
+				...updatedTeam,
+				rosterCount: updatedTeam.members.length,
+				minPlayersPerTeam: tournament.minPlayersPerTeam,
+				maxPlayersPerTeam: tournament.maxPlayersPerTeam,
+				isReadyForDraw: updatedTeam.members.length >= tournament.minPlayersPerTeam,
+			},
+		});
+	} catch (error) {
+		if (error instanceof LogoTakenError) {
+			return res.status(409).json({
+				code: error.code,
+				message: error.message,
+				...(error.takenBy ? { takenBy: error.takenBy } : {}),
+			});
+		}
+		if (error.code === 'P2002') {
+			const candidateLogo = req.body?.logoUrl ? String(req.body.logoUrl).trim() : '';
+			if (candidateLogo) {
+				const owner = await prisma.team.findFirst({
+					where: { tournamentId: req.params.tournamentId, logoUrl: candidateLogo, id: { not: req.params.teamId } },
+					select: { id: true, name: true, tournamentId: true, tournament: { select: { name: true } } },
+				}).catch(() => null);
+				if (owner) {
+					const errPayload = new LogoTakenError(owner);
+					return res.status(409).json({
+						code: errPayload.code,
+						message: errPayload.message,
+						takenBy: errPayload.takenBy,
+					});
+				}
+			}
+			return res.status(409).json({ message: 'A team with this name already exists in the tournament.' });
+		}
+		console.error('Update team error:', error?.message || error);
+		return res.status(500).json({ message: 'Internal server error.' });
+	}
+}
+
+const TEAM_KNOCKOUT_NEXT_STAGE = {
+	ROUND_OF_16: 'QUARTER_FINAL',
+	QUARTER_FINAL: 'SEMI_FINAL',
+	SEMI_FINAL: 'FINAL',
+};
+
+const TEAM_KNOCKOUT_DEPTH = {
+	ROUND_OF_16: 1,
+	QUARTER_FINAL: 2,
+	SEMI_FINAL: 3,
+	PLAYOFF: 4,
+	FINAL: 4,
+};
+
+const TEAM_STAGE_LABELS = {
+	LIGA: 'League',
+	GROUP: 'Group Stage',
+	ROUND_OF_16: 'Round of 16',
+	QUARTER_FINAL: 'Quarter-finals',
+	SEMI_FINAL: 'Semi-finals',
+	PLAYOFF: 'Third-Place Match',
+	FINAL: 'Final',
+};
+
+function resolveKnockoutMatchWinner(match) {
+	if (!match) return null;
+	if (match.winnerTeamId) return match.winnerTeamId;
+	if (match.status === 'FINISHED') {
+		if (Number(match.homeScore) > Number(match.awayScore)) return match.homeTeamId;
+		if (Number(match.awayScore) > Number(match.homeScore)) return match.awayTeamId;
+	}
+	return null;
+}
+
+async function analyzeTeamDeletionImpact(db, tournament, team) {
+	const directMatches = await db.match.findMany({
+		where: {
+			tournamentId: tournament.id,
+			OR: [
+				{ homeTeamId: team.id },
+				{ awayTeamId: team.id },
+				{ winnerTeamId: team.id },
+			],
+		},
+		include: {
+			homeTeam: { select: { id: true, name: true } },
+			awayTeam: { select: { id: true, name: true } },
+			group: { select: { id: true, name: true } },
+			_count: { select: { events: true } },
+		},
+		orderBy: [{ roundNumber: 'asc' }, { createdAt: 'asc' }],
+	});
+
+	const directMatchIds = new Set(directMatches.map((m) => m.id));
+	const allKnockoutMatches = await db.match.findMany({
+		where: {
+			tournamentId: tournament.id,
+			stage: { in: ['ROUND_OF_16', 'QUARTER_FINAL', 'SEMI_FINAL', 'PLAYOFF', 'FINAL'] },
+		},
+		include: {
+			homeTeam: { select: { id: true, name: true } },
+			awayTeam: { select: { id: true, name: true } },
+			_count: { select: { events: true } },
+		},
+		orderBy: [{ roundNumber: 'asc' }, { createdAt: 'asc' }],
+	});
+
+	const queue = [];
+	for (const m of directMatches) {
+		const nextStage = m.stage !== 'PLAYOFF' ? TEAM_KNOCKOUT_NEXT_STAGE[m.stage] : null;
+		if (!nextStage && m.stage !== 'SEMI_FINAL') continue;
+		const winnerId = resolveKnockoutMatchWinner(m);
+		const candidateTeams = winnerId ? [winnerId] : [m.homeTeamId, m.awayTeamId].filter(Boolean);
+		if (nextStage) {
+			for (const tid of candidateTeams) {
+				queue.push({ targetStage: nextStage, teamId: tid });
+			}
+		}
+		if (m.stage === 'SEMI_FINAL') {
+			const loserId = winnerId
+				? winnerId === m.homeTeamId
+					? m.awayTeamId
+					: m.homeTeamId
+				: null;
+			const thirdCandidates = loserId ? [loserId] : [m.homeTeamId, m.awayTeamId].filter(Boolean);
+			for (const tid of thirdCandidates) {
+				queue.push({ targetStage: 'PLAYOFF', teamId: tid });
+			}
+		}
+	}
+
+	const downstreamMap = new Map();
+	const visitedEdges = new Set();
+	while (queue.length > 0) {
+		const edge = queue.shift();
+		const edgeKey = `${edge.targetStage}:${edge.teamId}`;
+		if (visitedEdges.has(edgeKey)) continue;
+		visitedEdges.add(edgeKey);
+
+		for (const cand of allKnockoutMatches) {
+			if (cand.stage !== edge.targetStage) continue;
+			if (cand.homeTeamId !== edge.teamId && cand.awayTeamId !== edge.teamId) continue;
+			if (!directMatchIds.has(cand.id) && !downstreamMap.has(cand.id)) {
+				downstreamMap.set(cand.id, cand);
+			}
+			const nextStage = cand.stage !== 'PLAYOFF' ? TEAM_KNOCKOUT_NEXT_STAGE[cand.stage] : null;
+			if (nextStage) {
+				const cw = resolveKnockoutMatchWinner(cand);
+				for (const tid of cw ? [cw] : [cand.homeTeamId, cand.awayTeamId].filter(Boolean)) {
+					queue.push({ targetStage: nextStage, teamId: tid });
+				}
+			}
+			if (cand.stage === 'SEMI_FINAL') {
+				const cw = resolveKnockoutMatchWinner(cand);
+				const cl = cw ? (cw === cand.homeTeamId ? cand.awayTeamId : cand.homeTeamId) : null;
+				for (const tid of cl ? [cl] : [cand.homeTeamId, cand.awayTeamId].filter(Boolean)) {
+					queue.push({ targetStage: 'PLAYOFF', teamId: tid });
+				}
+			}
+		}
+	}
+
+	const downstreamKnockoutMatches = Array.from(downstreamMap.values()).sort(
+		(a, b) => (TEAM_KNOCKOUT_DEPTH[b.stage] || 0) - (TEAM_KNOCKOUT_DEPTH[a.stage] || 0)
+	);
+
+	const rosterCount = await db.teamMember.count({ where: { teamId: team.id } });
+	const pendingInvitesCount = await db.teamInvite.count({
+		where: { teamId: team.id, status: 'PENDING' },
+	});
+
+	const formatSummary = (m) => ({
+		id: m.id,
+		stage: m.stage,
+		stageLabel: TEAM_STAGE_LABELS[m.stage] || m.stage,
+		status: m.status,
+		homeTeam: m.homeTeam,
+		awayTeam: m.awayTeam,
+		homeScore: m.homeScore,
+		awayScore: m.awayScore,
+		eventsCount: m._count?.events ?? 0,
+	});
+
+	const formattedDirect = directMatches.map(formatSummary);
+	const formattedDownstream = downstreamKnockoutMatches.map(formatSummary);
+	const allAffected = [...formattedDirect, ...formattedDownstream];
+	const liveOrFinishedMatchesCount = allAffected.filter(
+		(m) => m.status === 'LIVE' || m.status === 'FINISHED'
+	).length;
+	const eventsCount = allAffected.reduce((sum, m) => sum + (m.eventsCount || 0), 0);
+
+	return {
+		rosterCount,
+		pendingInvitesCount,
+		groupName: team.group?.name || null,
+		matchesCount: formattedDirect.length,
+		downstreamCount: formattedDownstream.length,
+		liveOrFinishedMatchesCount,
+		eventsCount,
+		hasMatchImpact: formattedDirect.length > 0 || formattedDownstream.length > 0,
+		hasLiveOrFinishedImpact: liveOrFinishedMatchesCount > 0,
+		directMatches: formattedDirect,
+		downstreamKnockoutMatches: formattedDownstream,
+	};
+}
+
+/**
+ * GET /api/tournaments/:tournamentId/teams/:teamId/delete-preview
+ * Returns exact roster, invite, match, event, and knockout bracket impact before removing a team.
+ */
+export async function getTeamDeletePreview(req, res) {
+	try {
+		const tournamentId = validateTournamentIdParam(req.params.tournamentId);
+		const teamId = validateTournamentIdParam(req.params.teamId);
+		if (!tournamentId || !teamId) {
+			return res.status(400).json({ message: 'Invalid tournament or team ID.' });
+		}
+
+		const tournament = await prisma.tournament.findUnique({
+			where: { id: tournamentId },
+			select: {
+				id: true,
+				name: true,
+				campus: true,
+				bdsId: true,
+				format: true,
+				status: true,
+			},
+		});
+
+		if (!tournament) {
+			return res.status(404).json({ message: 'Tournament not found.' });
+		}
+
+		if (!canManageCampusTournament(req.user, tournament)) {
+			return res.status(403).json({
+				message: 'You are not authorized to remove teams from this tournament.',
+			});
+		}
+
+		const team = await prisma.team.findFirst({
+			where: { id: teamId, tournamentId },
+			select: {
+				id: true,
+				name: true,
+				logoUrl: true,
+				group: { select: { id: true, name: true } },
+			},
+		});
+
+		if (!team) {
+			return res.status(404).json({ message: 'Team not found in this tournament.' });
+		}
+
+		const impact = await analyzeTeamDeletionImpact(prisma, tournament, team);
+
+		return res.status(200).json({
+			tournament: {
+				id: tournament.id,
+				name: tournament.name,
+				status: tournament.status,
+				format: tournament.format,
+			},
+			team,
+			impact,
+		});
+	} catch (error) {
+		console.error('Team delete preview error:', error);
+		return res.status(500).json({ message: 'Failed to inspect team removal impact.' });
+	}
+}
+
+/**
+ * DELETE /api/tournaments/:tournamentId/teams/:teamId
+ * SUPER_USER or any BDS belonging to the tournament's campus removes a team safely inside a transaction.
+ */
+export async function deleteTournamentTeam(req, res) {
+	try {
+		const tournamentId = validateTournamentIdParam(req.params.tournamentId);
+		const teamId = validateTournamentIdParam(req.params.teamId);
+		if (!tournamentId || !teamId) {
+			return res.status(400).json({ message: 'Invalid tournament or team ID.' });
+		}
+
+		const confirmCascade =
+			req.query?.confirmCascade === 'true' ||
+			req.query?.confirmCascade === true ||
+			req.body?.confirmCascade === true;
+
+		const tournament = await prisma.tournament.findUnique({
+			where: { id: tournamentId },
+			select: {
+				id: true,
+				name: true,
+				campus: true,
+				bdsId: true,
+				format: true,
+				status: true,
+			},
+		});
+
+		if (!tournament) {
+			return res.status(404).json({ message: 'Tournament not found.' });
+		}
+
+		if (!canManageCampusTournament(req.user, tournament)) {
+			return res.status(403).json({ message: 'You can only manage teams in your own campus tournament.' });
+		}
+
+		const team = await prisma.team.findFirst({
+			where: { id: teamId, tournamentId },
+			select: {
+				id: true,
+				name: true,
+				logoUrl: true,
+				group: { select: { id: true, name: true } },
+			},
+		});
+
+		if (!team) {
+			return res.status(404).json({ message: 'Team not found in this tournament.' });
+		}
+
+		const txResult = await prisma.$transaction(async (tx) => {
+			const impact = await analyzeTeamDeletionImpact(tx, tournament, team);
+
+			if (impact.hasMatchImpact && !confirmCascade) {
+				return { requiresConfirmation: true, impact };
+			}
+
+			const downstreamIds = impact.downstreamKnockoutMatches.map((m) => m.id);
+			const directIds = impact.directMatches.map((m) => m.id);
+			const allMatchIds = [...downstreamIds, ...directIds];
+
+			if (allMatchIds.length > 0) {
+				await tx.matchEvent.deleteMany({
+					where: { matchId: { in: allMatchIds } },
+				});
+			}
+			for (const id of downstreamIds) {
+				await tx.match.delete({ where: { id } });
+			}
+			if (directIds.length > 0) {
+				await tx.match.deleteMany({
+					where: { id: { in: directIds } },
+				});
+			}
+
+			await tx.team.delete({ where: { id: teamId } });
+
+			return {
+				requiresConfirmation: false,
+				removedMatchesCount: allMatchIds.length,
+				impact,
+			};
+		});
+
+		if (txResult.requiresConfirmation) {
+			return res.status(409).json({
+				code: 'TEAM_DELETE_IMPACT_CONFIRMATION_REQUIRED',
+				message: txResult.impact.hasLiveOrFinishedImpact
+					? `Removing "${team.name}" affects ${txResult.impact.liveOrFinishedMatchesCount} active or finished match(es). Confirm removal to safely clean up affected fixtures and preserve tournament integrity.`
+					: `Removing "${team.name}" affects ${txResult.impact.matchesCount + txResult.impact.downstreamCount} scheduled fixture(s). Confirm removal to clean up those fixtures.`,
+				impact: txResult.impact,
+			});
+		}
+
+		return res.status(200).json({
+			message:
+				txResult.removedMatchesCount > 0
+					? `Team "${team.name}" removed along with ${txResult.removedMatchesCount} affected fixture${txResult.removedMatchesCount === 1 ? '' : 's'}.`
+					: `Team "${team.name}" removed successfully.`,
+			deletedTeamId: team.id,
+			releasedLogoUrl: team.logoUrl || null,
+			removedMatchesCount: txResult.removedMatchesCount,
+		});
+	} catch (error) {
+		console.error('Delete team error:', error);
+		return res.status(500).json({ message: 'Failed to delete team.' });
+	}
+}
+
+/**
  * PUT /api/tournaments/:tournamentId/teams/:teamId/captain
- * BDS assigns or replaces the captain of a specific team in their tournament.
+ * SUPER_USER or owning campus BDS assigns or replaces the captain of a team
+ * across any non-cancelled tournament status using an eligible existing member of that team.
  * Body: { userId: string }
  */
 export async function assignTeamCaptain(req, res) {
 	try {
 		const { tournamentId, teamId } = req.params;
-		const { userId } = req.body;
+		const { userId } = req.body || {};
 
-		if (!userId) {
-			return res.status(400).json({ message: 'userId is required' });
+		const cleanUserId = validateTournamentIdParam(userId);
+		if (!cleanUserId) {
+			return res.status(400).json({ message: 'A valid userId is required' });
 		}
 
-		// 1. Verify tournament ownership and status
+		// 1. Verify tournament existence, ownership/campus scope, and non-cancelled status
 		const tournament = await prisma.tournament.findUnique({
 			where: { id: tournamentId },
 		});
@@ -943,12 +1591,14 @@ export async function assignTeamCaptain(req, res) {
 			return res.status(404).json({ message: 'Tournament not found' });
 		}
 
-		if (tournament.bdsId !== req.user.id || tournament.campus !== req.user.campus) {
+		if (!canManageCampusTournament(req.user, tournament)) {
 			return res.status(403).json({ message: 'You can only manage tournaments in your campus' });
 		}
 
-		if (![ 'REGISTRATION'].includes(tournament.status)) {
-			return res.status(400).json({ message: 'Cannot change captain once the tournament is ongoing' });
+		if (tournament.status === 'CANCELLED') {
+			return res.status(400).json({
+				message: 'Cannot change captain for a cancelled tournament.',
+			});
 		}
 
 		// 2. Verify team belongs to this tournament
@@ -960,8 +1610,8 @@ export async function assignTeamCaptain(req, res) {
 			return res.status(404).json({ message: 'Team not found in this tournament' });
 		}
 
-		// 3. Verify target player belongs to the same campus
-		const player = await prisma.user.findUnique({ where: { id: userId } });
+		// 3. Verify target player is an active PLAYER on the tournament campus
+		const player = await prisma.user.findUnique({ where: { id: cleanUserId } });
 
 		if (!player || player.role !== 'PLAYER' || player.status !== 'ACTIVE') {
 			return res.status(404).json({ message: 'Player not found or inactive' });
@@ -973,10 +1623,10 @@ export async function assignTeamCaptain(req, res) {
 			});
 		}
 
-		// 4. Ensure player isn't already on a DIFFERENT team in this tournament
+		// 4. Require target player to be an existing member of THIS team
 		const existingMembership = await prisma.teamMember.findUnique({
 			where: {
-				tournamentId_userId: { tournamentId, userId },
+				tournamentId_userId: { tournamentId, userId: cleanUserId },
 			},
 		});
 
@@ -986,33 +1636,23 @@ export async function assignTeamCaptain(req, res) {
 			});
 		}
 
-		// 5. Atomically demote any previous captain on this team and promote/add the new captain
+		if (!existingMembership) {
+			return res.status(400).json({
+				message: 'Only existing active members of this team can be assigned as captain.',
+			});
+		}
+
+		// 5. Atomically demote any previous captain on this team and promote the selected member
 		const updatedTeam = await prisma.$transaction(async (tx) => {
 			await tx.teamMember.updateMany({
 				where: { teamId, role: 'CAPTAIN' },
 				data: { role: 'PLAYER' },
 			});
 
-			if (existingMembership) {
-				await tx.teamMember.update({
-					where: { id: existingMembership.id },
-					data: { role: 'CAPTAIN' },
-				});
-			} else {
-				const currentRosterCount = await tx.teamMember.count({ where: { teamId } });
-				if (currentRosterCount >= tournament.maxPlayersPerTeam) {
-					throw new Error('TEAM_FULL');
-				}
-
-				await tx.teamMember.create({
-					data: {
-						role: 'CAPTAIN',
-						tournamentId,
-						teamId,
-						userId,
-					},
-				});
-			}
+			await tx.teamMember.update({
+				where: { id: existingMembership.id },
+				data: { role: 'CAPTAIN' },
+			});
 
 			return tx.team.findUnique({
 				where: { id: teamId },
@@ -1027,6 +1667,7 @@ export async function assignTeamCaptain(req, res) {
 									intraLogin: true,
 									email: true,
 									avatarUrl: true,
+									campus: true,
 								},
 							},
 						},
@@ -1036,13 +1677,10 @@ export async function assignTeamCaptain(req, res) {
 		});
 
 		return res.status(200).json({
-			message: 'Team captain assigned successfully',
+			message: 'Team captain updated successfully.',
 			team: updatedTeam,
 		});
 	} catch (error) {
-		if (error.message === 'TEAM_FULL') {
-			return res.status(400).json({ message: 'Team roster is already at maximum capacity' });
-		}
 		console.error('Assign captain error:', error);
 		return res.status(500).json({ message: 'Internal server error' });
 	}
@@ -1098,15 +1736,9 @@ export async function updateTournamentStatus(req, res) {
 			return res.status(404).json({ message: 'Tournament not found.' });
 		}
 
-		if (req.user.role === 'BDS') {
-			if (tournament.bdsId !== req.user.id || tournament.campus !== req.user.campus) {
-				return res.status(403).json({
-					message: 'You are not authorized to update the status of this tournament.',
-				});
-			}
-		} else if (req.user.role !== 'SUPER_USER') {
+		if (!canManageCampusTournament(req.user, tournament)) {
 			return res.status(403).json({
-				message: 'Only BDS or SUPER_USER administrators can update tournament status.',
+				message: 'You are not authorized to update the status of this tournament.',
 			});
 		}
 
@@ -1290,6 +1922,149 @@ export async function updateTournamentStatus(req, res) {
 	} catch (error) {
 		console.error('Update tournament status error:', error);
 		return res.status(500).json({ message: 'Failed to update tournament status.' });
+	}
+}
+
+/**
+ * PATCH /api/tournaments/:tournamentId
+ * Allows SUPER_USER or any BDS in the tournament's campus to edit tournament details.
+ */
+export async function updateTournament(req, res) {
+	try {
+		const tournamentId = validateTournamentIdParam(req.params.tournamentId);
+		if (!tournamentId) {
+			return res.status(400).json({ message: 'Invalid tournament ID.' });
+		}
+
+		const tournament = await prisma.tournament.findUnique({ where: { id: tournamentId } });
+		if (!tournament) {
+			return res.status(404).json({ message: 'Tournament not found.' });
+		}
+
+		if (!canManageCampusTournament(req.user, tournament)) {
+			return res.status(403).json({
+				message: 'You are not authorized to edit this tournament.',
+			});
+		}
+
+		const { name, startDate, minPlayersPerTeam, maxPlayersPerTeam } = req.body || {};
+		const updateData = {};
+
+		if (name !== undefined) {
+			const cleanName = typeof name === 'string' ? name.trim() : '';
+			if (!cleanName || cleanName.length < 2 || cleanName.length > 100) {
+				return res.status(400).json({
+					message: 'Tournament name must be between 2 and 100 characters.',
+				});
+			}
+			updateData.name = cleanName;
+		}
+
+		if (startDate !== undefined) {
+			const parsed = new Date(startDate);
+			if (Number.isNaN(parsed.getTime())) {
+				return res.status(400).json({ message: 'startDate must be a valid date.' });
+			}
+			updateData.startDate = parsed;
+		}
+
+		if (minPlayersPerTeam !== undefined || maxPlayersPerTeam !== undefined) {
+			if (tournament.status !== 'REGISTRATION') {
+				return res.status(400).json({
+					message: 'Squad limits can only be changed while registration is open.',
+				});
+			}
+			const nextMin = minPlayersPerTeam !== undefined ? Number(minPlayersPerTeam) : tournament.minPlayersPerTeam;
+			const nextMax = maxPlayersPerTeam !== undefined ? Number(maxPlayersPerTeam) : tournament.maxPlayersPerTeam;
+			if (!Number.isInteger(nextMin) || !Number.isInteger(nextMax) || nextMin < 1 || nextMax < nextMin || nextMax > 50) {
+				return res.status(400).json({ message: 'Invalid min/max players per team configuration.' });
+			}
+			updateData.minPlayersPerTeam = nextMin;
+			updateData.maxPlayersPerTeam = nextMax;
+		}
+
+		if (Object.keys(updateData).length === 0) {
+			return res.status(400).json({ message: 'No editable tournament fields provided.' });
+		}
+
+		const updated = await prisma.tournament.update({
+			where: { id: tournamentId },
+			data: updateData,
+		});
+
+		return res.status(200).json({
+			message: 'Tournament updated successfully.',
+			tournament: updated,
+		});
+	} catch (error) {
+		if (error.code === 'P2002') {
+			return res.status(409).json({ message: 'A tournament with this name already exists.' });
+		}
+		console.error('Update tournament error:', error);
+		return res.status(500).json({ message: 'Failed to update tournament.' });
+	}
+}
+
+/**
+ * DELETE /api/tournaments/:tournamentId
+ * Allows SUPER_USER or any BDS belonging to the tournament's campus to safely delete a tournament.
+ */
+export async function deleteTournament(req, res) {
+	try {
+		const tournamentId = validateTournamentIdParam(req.params.tournamentId);
+		if (!tournamentId) {
+			return res.status(400).json({ message: 'Invalid tournament ID.' });
+		}
+
+		const confirmCascade =
+			req.query?.confirmCascade === 'true' ||
+			req.query?.confirmCascade === true ||
+			req.body?.confirmCascade === true;
+
+		const tournament = await prisma.tournament.findUnique({
+			where: { id: tournamentId },
+			select: {
+				id: true,
+				name: true,
+				campus: true,
+				status: true,
+				_count: { select: { teams: true, matches: true } },
+			},
+		});
+
+		if (!tournament) {
+			return res.status(404).json({ message: 'Tournament not found.' });
+		}
+
+		if (!canManageCampusTournament(req.user, tournament)) {
+			return res.status(403).json({
+				message: 'You are not authorized to delete this tournament.',
+			});
+		}
+
+		const teamsCount = tournament._count?.teams ?? 0;
+		const matchesCount = tournament._count?.matches ?? 0;
+		if ((teamsCount > 0 || matchesCount > 0) && !confirmCascade) {
+			return res.status(409).json({
+				code: 'TOURNAMENT_DELETE_CONFIRMATION_REQUIRED',
+				message: `Tournament "${tournament.name}" contains ${teamsCount} club(s) and ${matchesCount} match(es). Confirm deletion to permanently remove it.`,
+				impact: { teamsCount, matchesCount },
+			});
+		}
+
+		await prisma.$transaction(async (tx) => {
+			await tx.matchEvent.deleteMany({ where: { match: { tournamentId } } });
+			await tx.match.deleteMany({ where: { tournamentId } });
+			await tx.tournament.delete({ where: { id: tournamentId } });
+		});
+
+		return res.status(200).json({
+			message: `Tournament "${tournament.name}" deleted successfully.`,
+			deletedTournamentId: tournamentId,
+		});
+	} catch (error) {
+		console.error('Delete tournament error:', error);
+		return res.status(500).json({ message: 'Failed to delete tournament.' });
 	}
 }
 

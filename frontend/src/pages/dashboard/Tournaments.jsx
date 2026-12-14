@@ -4,15 +4,26 @@ import { Button } from '../../components/Button';
 import { Input } from '../../components/Input';
 import { CompetitionCrest } from '../../components/tournament/TournamentVisuals';
 import { useToast } from '../../context/ToastContext';
-import { createGroup, createTournament, getTournaments } from '../../services/auth';
+import {
+  createGroup,
+  createTournament,
+  deleteTournament,
+  getTournaments,
+  updateTournament,
+} from '../../services/auth';
 import { buildAutoGroupNames } from '../../utils/groupNames';
-import { canCreateTournaments, ROLES } from '../../utils/permissions';
+import {
+  canCreateTournaments,
+  canManageTournamentForUser,
+  ROLES,
+} from '../../utils/permissions';
 import {
   deriveSeasonLabel,
   formatCompetitionDate,
   getStatusBadgeStyle,
   getTournamentTheme,
 } from '../../utils/tournamentTheme';
+import { buildTournamentUrl } from '../../utils/tournamentRoutes';
 
 const CAMPUSES = ['Khouribga', 'Benguerir', 'Tetouan', 'Rabat'];
 
@@ -52,6 +63,99 @@ export function Tournaments() {
   const [createdTournament, setCreatedTournament] = useState(null);
   const [createdGroups, setCreatedGroups] = useState([]);
   const [groupCreationWarning, setGroupCreationWarning] = useState('');
+
+  // Edit & Delete Competition modals (SUPER_USER & same-campus BDS)
+  const [editTarget, setEditTarget] = useState(null);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    startDate: '',
+    minPlayersPerTeam: 5,
+    maxPlayersPerTeam: 10,
+  });
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
+
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingTournament, setDeletingTournament] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [acknowledgeTournamentCascade, setAcknowledgeTournamentCascade] = useState(false);
+
+  function openEditTournamentModal(item) {
+    setEditError('');
+    setEditTarget(item);
+    setEditForm({
+      name: item.name || '',
+      startDate: item.startDate ? String(item.startDate).slice(0, 10) : '',
+      minPlayersPerTeam: item.minPlayersPerTeam ?? 5,
+      maxPlayersPerTeam: item.maxPlayersPerTeam ?? 10,
+    });
+  }
+
+  async function handleSaveTournamentEdit(event) {
+    event.preventDefault();
+    if (!editTarget || savingEdit) return;
+    setEditError('');
+    setSavingEdit(true);
+    try {
+      const payload = {
+        name: editForm.name.trim(),
+        startDate: editForm.startDate,
+      };
+      if (editTarget.status === 'REGISTRATION') {
+        payload.minPlayersPerTeam = Number(editForm.minPlayersPerTeam);
+        payload.maxPlayersPerTeam = Number(editForm.maxPlayersPerTeam);
+      }
+      const res = await updateTournament(editTarget.id, payload);
+      if (res?.tournament) {
+        setTournaments((prev) =>
+          prev.map((t) =>
+            t.id === editTarget.id
+              ? { ...t, ...res.tournament, _count: t._count }
+              : t
+          )
+        );
+      }
+      setEditTarget(null);
+      toast.success(res?.message || 'Tournament updated successfully.');
+      await loadTournaments();
+    } catch (err) {
+      const msg = err.message || 'Failed to update tournament.';
+      setEditError(msg);
+      toast.error(msg);
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  function openDeleteTournamentModal(item) {
+    setDeleteError('');
+    setAcknowledgeTournamentCascade(false);
+    setDeleteTarget(item);
+  }
+
+  async function handleConfirmDeleteTournament() {
+    if (!deleteTarget || deletingTournament) return;
+    setDeleteError('');
+    setDeletingTournament(true);
+    try {
+      const teamsCount = deleteTarget._count?.teams ?? 0;
+      const res = await deleteTournament(deleteTarget.id, {
+        confirmCascade: teamsCount > 0 || acknowledgeTournamentCascade,
+      });
+      setTournaments((prev) => prev.filter((t) => t.id !== deleteTarget.id));
+      if (createdTournament?.id === deleteTarget.id) {
+        setCreatedTournament(null);
+      }
+      setDeleteTarget(null);
+      toast.success(res?.message || 'Tournament deleted successfully.');
+    } catch (err) {
+      const msg = err.message || 'Failed to delete tournament.';
+      setDeleteError(msg);
+      toast.error(msg);
+    } finally {
+      setDeletingTournament(false);
+    }
+  }
 
   async function loadTournaments() {
     setListError('');
@@ -223,54 +327,48 @@ export function Tournaments() {
   const previewMaxGroups = Number(form.teamCount) || 128;
   const previewGroupNames =
     form.format === 'GROUPS' &&
-    Number.isInteger(previewGroupCount) &&
-    previewGroupCount >= 2 &&
-    previewGroupCount <= previewMaxGroups
+      Number.isInteger(previewGroupCount) &&
+      previewGroupCount >= 2 &&
+      previewGroupCount <= previewMaxGroups
       ? buildAutoGroupNames(previewGroupCount)
       : [];
 
   return (
-    <div className="space-y-6">
-      {/* Competition Center Hero */}
-      <section className="relative overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-[#213448] via-[#2b4560] to-[#213448] px-5 py-6 text-white shadow-sm sm:px-7">
-        <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#94B4C1] via-[#EAE0CF] to-[#547792]" />
-        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 space-y-1.5">
-            <span className="inline-block rounded-full border border-[#94B4C1]/40 bg-white/10 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#EAE0CF]">
-              Athleets Football Competitions
-            </span>
-            <h2 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
-              {isSuperUser ? 'All Campus Competitions' : `${user.campus || 'Campus'} Competitions`}
-            </h2>
-            <p className="max-w-2xl text-xs leading-relaxed text-[#94B4C1] sm:text-sm">
-              {isSuperUser
-                ? 'Launch and oversee official 1337 league divisions, group stage tournaments, clubs, and captains across campuses.'
-                : user.role === ROLES.BDS
-                  ? `Organize official football tournaments, clubs, groups, and team captains for ${user.campus || 'your campus'}.`
-                  : `Explore active ${user.campus || 'campus'} football competitions, club squads, groups, and matchdays.`}
-            </p>
-          </div>
+    <div className="min-w-0 space-y-6">
+      {/* Clean Page Header */}
+      <section className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-200/80 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+        <div className="min-w-0 space-y-1">
+          <h2 className="text-xl font-bold tracking-tight text-[#213448] sm:text-2xl">
+            {isSuperUser ? 'All Campus Competitions' : `${user.campus || 'Campus'} Competitions`}
+          </h2>
+          <p className="max-w-2xl text-sm text-[#547792]">
+            {isSuperUser
+              ? 'Manage football leagues and group competitions across all 1337 campuses.'
+              : user.role === ROLES.BDS
+                ? `Organize tournaments, clubs, groups, and match schedules for ${user.campus || 'your campus'}.`
+                : `Explore ${user.campus || 'campus'} competitions, standings, squads, and fixtures.`}
+          </p>
+        </div>
 
-          <div className="flex shrink-0 flex-wrap gap-2">
-            {canCreate && (
-              <Button
-                size="sm"
-                variant="cream"
-                className="!w-auto font-bold"
-                onClick={() => setShowCreateForm((prev) => !prev)}
-              >
-                {showCreateForm ? 'Close Form' : '+ New Competition'}
-              </Button>
-            )}
-            <button
-              type="button"
-              onClick={loadTournaments}
-              disabled={loadingList}
-              className="inline-flex min-h-[36px] items-center justify-center rounded-lg border border-white/25 bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-white/20 disabled:opacity-60"
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {canCreate && (
+            <Button
+              size="sm"
+              className="!w-auto"
+              onClick={() => setShowCreateForm((prev) => !prev)}
             >
-              {loadingList ? 'Syncing...' : 'Refresh'}
-            </button>
-          </div>
+              {showCreateForm ? 'Close Form' : '+ New Competition'}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            className="!w-auto"
+            onClick={loadTournaments}
+            disabled={loadingList}
+          >
+            {loadingList ? 'Syncing...' : 'Refresh'}
+          </Button>
         </div>
       </section>
 
@@ -295,7 +393,7 @@ export function Tournaments() {
               </p>
             </div>
             <Link
-              to={`/dashboard/tournaments/${createdTournament.id}`}
+              to={buildTournamentUrl(createdTournament, '', tournaments)}
               className="inline-flex min-h-[38px] shrink-0 items-center justify-center rounded-lg bg-[#213448] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#547792]"
             >
               {createdTournament.format === 'LIGA'
@@ -580,8 +678,8 @@ export function Tournaments() {
       )}
 
       {/* Format Filter Pills + Tournament Grid */}
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0 space-y-4">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2">
             {[
               { id: 'ALL', label: `All (${tournaments.length})` },
@@ -598,11 +696,10 @@ export function Tournaments() {
                 key={pill.id}
                 type="button"
                 onClick={() => setFormatFilter(pill.id)}
-                className={`min-h-[36px] rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                  formatFilter === pill.id
-                    ? 'bg-[#213448] text-[#EAE0CF]'
-                    : 'border border-slate-200 bg-white text-[#547792] hover:border-[#94B4C1] hover:text-[#213448]'
-                }`}
+                className={`min-h-[36px] rounded-full px-3.5 py-1.5 text-xs font-bold transition ${formatFilter === pill.id
+                  ? 'bg-[#213448] text-[#EAE0CF]'
+                  : 'border border-slate-200 bg-white text-[#547792] hover:border-[#94B4C1] hover:text-[#213448]'
+                  }`}
               >
                 {pill.label}
               </button>
@@ -621,11 +718,10 @@ export function Tournaments() {
                 key={pill.id}
                 type="button"
                 onClick={() => setStatusFilter(pill.id)}
-                className={`min-h-[32px] rounded-full px-3 py-1 text-[11px] font-bold transition ${
-                  statusFilter === pill.id
-                    ? 'bg-[#547792] text-white'
-                    : 'border border-slate-200 bg-white text-[#547792] hover:border-[#94B4C1] hover:text-[#213448]'
-                }`}
+                className={`min-h-[32px] rounded-full px-3 py-1 text-[11px] font-bold transition ${statusFilter === pill.id
+                  ? 'bg-[#547792] text-white'
+                  : 'border border-slate-200 bg-white text-[#547792] hover:border-[#94B4C1] hover:text-[#213448]'
+                  }`}
               >
                 {pill.label}
               </button>
@@ -653,112 +749,285 @@ export function Tournaments() {
               : 'No active football competitions are currently available for your campus.'}
           </div>
         ) : (
-          <div className="grid gap-5 md:grid-cols-2">
+          <div className="grid min-w-0 gap-4 md:grid-cols-2">
             {visibleTournaments.map((item) => {
               const theme = getTournamentTheme(item);
               const statusInfo = getStatusBadgeStyle(item.status);
               const season = deriveSeasonLabel(item.startDate);
               const dbTeams = item._count?.teams ?? 0;
-              const pct = item.teamCount
-                ? Math.min(100, Math.round((dbTeams / item.teamCount) * 100))
-                : 0;
+              const canManageItem = canManageTournamentForUser(user, item);
+              const itemHref = buildTournamentUrl(item, '', tournaments);
 
               return (
-                <Link
+                <article
                   key={item.id}
-                  to={`/dashboard/tournaments/${item.id}`}
-                  className={`group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs transition ${theme.cardBorderHover} hover:shadow-md`}
+                  data-testid={`tournament-card-${item.id}`}
+                  className="group flex min-w-0 w-full flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white p-4 transition-colors hover:border-[#94B4C1] sm:p-5"
                 >
-                  {/* Competition Banner Strip */}
-                  <div className={`relative px-4 pb-4 pt-4 text-white sm:px-5 ${theme.heroBg}`}>
-                    <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${theme.heroAccentBar}`} />
-                    <div className="flex flex-wrap items-start justify-between gap-2.5 sm:flex-nowrap sm:gap-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="shrink-0 rounded-xl border border-white/15 bg-white/5 p-1">
-                          <CompetitionCrest themeId={theme.id} className="h-10 w-10 sm:h-11 sm:w-11" />
-                        </div>
-                        <div className="min-w-0">
-                          <span className="block truncate text-[10px] font-bold uppercase tracking-wider text-[#94B4C1]">
-                            {theme.competitionLabel}
-                            {season ? ` · ${season}` : ''}
-                          </span>
-                          <h3 className="mt-0.5 break-words text-base font-extrabold tracking-tight text-white sm:text-lg">
-                            {item.name}
-                          </h3>
-                          <p className="text-xs text-[#EAE0CF]/90">{item.campus} Campus</p>
-                        </div>
+                  <div className="flex min-w-0 flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+                    <Link
+                      to={itemHref}
+                      className="flex min-w-0 flex-1 items-start gap-3"
+                    >
+                      <div className="shrink-0 rounded-xl bg-[#213448] p-1">
+                        <CompetitionCrest themeId={theme.id} className="h-9 w-9" />
                       </div>
-                      <span
-                        className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${statusInfo.classes}`}
+                      <div className="min-w-0 flex-1">
+                        <h3 className="break-words [overflow-wrap:anywhere] text-base font-bold leading-snug tracking-tight text-[#213448] group-hover:text-[#547792]">
+                          {item.name}
+                        </h3>
+                        <p className="mt-1 break-words text-xs leading-relaxed text-[#547792]">
+                          {item.campus} · {formatCompetitionDate(item.startDate)}
+                          {season ? ` · ${season}` : ''}
+                        </p>
+                      </div>
+                    </Link>
+
+                    <span
+                      className={`w-fit shrink-0 self-start rounded-full border px-2.5 py-0.5 text-[11px] font-semibold sm:self-auto ${statusInfo.lightClasses}`}
+                    >
+                      {statusInfo.label}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3.5 text-xs text-[#547792]">
+                    <span className="min-w-0 leading-relaxed">
+                      <strong className="font-semibold text-[#213448]">
+                        {dbTeams}/{item.teamCount}
+                      </strong>{' '}
+                      clubs · {item.minPlayersPerTeam}–{item.maxPlayersPerTeam} players ·{' '}
+                      {item.format === 'GROUPS'
+                        ? `${item.groupCount || '—'} Groups (Top ${item.qualifiersCount})`
+                        : `League (${item.leagueLegs} leg${item.leagueLegs > 1 ? 's' : ''})`}
+                    </span>
+
+                    <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+                      {canManageItem && (
+                        <>
+                          <button
+                            type="button"
+                            data-testid={`edit-tournament-btn-${item.id}`}
+                            onClick={() => openEditTournamentModal(item)}
+                            className="cursor-pointer font-semibold text-[#547792] transition-colors hover:text-[#213448]"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`delete-tournament-btn-${item.id}`}
+                            onClick={() => openDeleteTournamentModal(item)}
+                            className="cursor-pointer font-semibold text-red-600 transition-colors hover:text-red-700"
+                          >
+                            Delete
+                          </button>
+                        </>
+                      )}
+                      <Link
+                        to={itemHref}
+                        className="font-semibold text-[#213448] transition-transform group-hover:translate-x-0.5"
                       >
-                        {statusInfo.label}
-                      </span>
+                        Open &rarr;
+                      </Link>
                     </div>
                   </div>
-
-                  {/* Competition Card Body */}
-                  <div className="flex flex-1 flex-col justify-between gap-4 p-4 sm:p-5">
-                    <div className="space-y-3">
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-[#547792]">Club Capacity</span>
-                          <span className="font-extrabold text-[#213448]">
-                            {dbTeams} / {item.teamCount} clubs
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                          <div
-                            className={`h-full rounded-full ${theme.progressFill}`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      <dl className="grid grid-cols-1 gap-2.5 border-t border-slate-100 pt-3 text-xs min-[360px]:grid-cols-2 min-[360px]:gap-3">
-                        <div>
-                          <dt className="text-[#547792]">Squad Rules</dt>
-                          <dd className="font-bold text-[#213448]">
-                            {item.minPlayersPerTeam}–{item.maxPlayersPerTeam} players
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-[#547792]">Kickoff</dt>
-                          <dd className="font-bold text-[#213448]">
-                            {formatCompetitionDate(item.startDate)}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-[#547792]">Structure</dt>
-                          <dd className="font-bold text-[#213448]">
-                            {item.format === 'GROUPS'
-                              ? `${item.groupCount || '—'} Groups · Top ${item.qualifiersCount}`
-                              : `Single League · ${item.leagueLegs} Leg${item.leagueLegs > 1 ? 's' : ''}`}
-                          </dd>
-                        </div>
-                        <div className="min-w-0">
-                          <dt className="text-[#547792]">Coordinator</dt>
-                          <dd className="truncate font-bold text-[#213448]">
-                            {item.bds ? `${item.bds.firstName} ${item.bds.lastName}` : '—'}
-                          </dd>
-                        </div>
-                      </dl>
-                    </div>
-
-                    <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs font-extrabold text-[#213448]">
-                      <span>
-                        {canCreate ? 'Open Competition & Management' : 'Enter Competition Hub'}
-                      </span>
-                      <span className="text-[#547792] transition group-hover:translate-x-1">
-                        &rarr;
-                      </span>
-                    </div>
-                  </div>
-                </Link>
+                </article>
               );
             })}
           </div>
         )}
       </div>
+
+      {/* Edit Tournament Modal */}
+      {editTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-tournament-title"
+          data-testid="edit-tournament-modal"
+          onClick={() => !savingEdit && setEditTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#213448]/65 p-3 backdrop-blur-[2px] sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+          >
+            <div className="bg-gradient-to-r from-[#213448] to-[#547792] px-5 py-4 text-white">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[#EAE0CF]/80">
+                Edit Competition ({editTarget.campus})
+              </p>
+              <h3 id="edit-tournament-title" className="mt-0.5 text-base font-extrabold">
+                {editTarget.name}
+              </h3>
+            </div>
+
+            <form onSubmit={handleSaveTournamentEdit} className="space-y-4 p-5">
+              {editError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+                >
+                  {editError}
+                </div>
+              )}
+
+              <Input
+                id="edit-tournament-name"
+                label="Competition name"
+                value={editForm.name}
+                onChange={(e) => setEditForm((p) => ({ ...p, name: e.target.value }))}
+                required
+              />
+
+              <Input
+                id="edit-tournament-start"
+                label="Kickoff date"
+                type="date"
+                value={editForm.startDate}
+                onChange={(e) => setEditForm((p) => ({ ...p, startDate: e.target.value }))}
+                required
+              />
+
+              {editTarget.status === 'REGISTRATION' && (
+                <div className="grid grid-cols-2 gap-3">
+                  <Input
+                    id="edit-tournament-min-players"
+                    label="Min players / club"
+                    type="number"
+                    min={1}
+                    max={30}
+                    value={editForm.minPlayersPerTeam}
+                    onChange={(e) =>
+                      setEditForm((p) => ({ ...p, minPlayersPerTeam: e.target.value }))
+                    }
+                    required
+                  />
+                  <Input
+                    id="edit-tournament-max-players"
+                    label="Max players / club"
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={editForm.maxPlayersPerTeam}
+                    onChange={(e) =>
+                      setEditForm((p) => ({ ...p, maxPlayersPerTeam: e.target.value }))
+                    }
+                    required
+                  />
+                </div>
+              )}
+
+              <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:justify-end">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="sm:!w-auto"
+                  disabled={savingEdit}
+                  onClick={() => setEditTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="sm:!w-auto"
+                  loading={savingEdit}
+                  data-testid="save-edit-tournament-btn"
+                >
+                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Tournament Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-tournament-title"
+          data-testid="delete-tournament-modal"
+          onClick={() => !deletingTournament && setDeleteTarget(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#213448]/65 p-3 backdrop-blur-[2px] sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+          >
+            <div className="bg-gradient-to-r from-[#213448] to-[#547792] px-5 py-4 text-white">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[#EAE0CF]/80">
+                Permanent Competition Deletion
+              </p>
+              <h3 id="delete-tournament-title" className="mt-0.5 text-base font-extrabold">
+                Delete {deleteTarget.name}?
+              </h3>
+            </div>
+
+            <div className="space-y-4 p-5">
+              <div className="rounded-xl border border-red-200 bg-red-50/90 px-4 py-3 text-xs leading-relaxed text-red-900">
+                <p className="font-bold">This action cannot be undone.</p>
+                <p className="mt-1">
+                  Deleting <strong>{deleteTarget.name}</strong> ({deleteTarget.campus}) permanently
+                  removes this competition, its {deleteTarget._count?.teams ?? 0} registered
+                  club(s), groups, fixtures, and market sessions. Player accounts remain untouched.
+                </p>
+              </div>
+
+              {(deleteTarget._count?.teams ?? 0) > 0 && (
+                <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950">
+                  <input
+                    type="checkbox"
+                    checked={acknowledgeTournamentCascade}
+                    onChange={(e) => setAcknowledgeTournamentCascade(e.target.checked)}
+                    data-testid="confirm-delete-tournament-checkbox"
+                    className="mt-0.5 h-4 w-4 rounded border-amber-400 text-red-600 focus:ring-red-600"
+                  />
+                  <span>
+                    I understand this tournament has {deleteTarget._count?.teams} club(s) and
+                    confirm permanent removal.
+                  </span>
+                </label>
+              )}
+
+              {deleteError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700"
+                >
+                  {deleteError}
+                </div>
+              )}
+
+              <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:justify-end">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="sm:!w-auto"
+                  disabled={deletingTournament}
+                  onClick={() => setDeleteTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <button
+                  type="button"
+                  disabled={
+                    deletingTournament ||
+                    ((deleteTarget._count?.teams ?? 0) > 0 && !acknowledgeTournamentCascade)
+                  }
+                  data-testid="confirm-delete-tournament-btn"
+                  onClick={handleConfirmDeleteTournament}
+                  className="inline-flex min-h-[38px] cursor-pointer items-center justify-center rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {deletingTournament ? 'Deleting...' : 'Delete Tournament'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

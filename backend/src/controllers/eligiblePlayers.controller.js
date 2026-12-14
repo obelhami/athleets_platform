@@ -1,14 +1,16 @@
 import { prisma } from '../lib/prisma.js';
+import { authorizeTeamRosterAction } from '../utils/teamAuthorization.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * GET /api/tournaments/:tournamentId/eligible-players
+ * GET /api/tournaments/:tournamentId/teams/:teamId/eligible-players
  * Returns ACTIVE PLAYER accounts from the tournament's campus who are not yet
  * assigned to any team in the requested tournament (memberships in other
  * tournaments do not disqualify them).
  *
- * Access: SUPER_USER (any tournament), BDS (only tournaments they manage in their campus).
+ * Access: SUPER_USER, authorized BDS, or CAPTAIN of the requested teamId.
  */
 export async function getEligiblePlayers(req, res) {
 	try {
@@ -20,62 +22,29 @@ export async function getEligiblePlayers(req, res) {
 			});
 		}
 
-		const tournament = await prisma.tournament.findUnique({
-			where: { id: tournamentId },
-			select: {
-				id: true,
-				campus: true,
-				bdsId: true,
-			},
+		if (teamId !== undefined && (typeof teamId !== 'string' || !UUID_REGEX.test(teamId))) {
+			return res.status(400).json({
+				message: 'Invalid team ID.',
+			});
+		}
+
+		const authCheck = await authorizeTeamRosterAction({
+			tournamentId,
+			teamId: teamId || null,
+			user: req.user,
+			requireCaptainForPlayer: true,
+			allowTournamentLevelForOrganizer: !teamId,
+			captainOnlyMessage: teamId
+				? 'Only the designated captain, campus BDS, or SUPER_USER can view eligible players for this team.'
+				: 'You are not allowed to view eligible players for this tournament.',
+			organizerScopeMessage: 'You are not allowed to view eligible players for this tournament.',
 		});
 
-		if (!tournament) {
-			return res.status(404).json({
-				message: 'Tournament not found.',
-			});
+		if (authCheck.error) {
+			return res.status(authCheck.error.status).json({ message: authCheck.error.message });
 		}
 
-		if (teamId) {
-			const team = await prisma.team.findFirst({
-				where: { id: teamId, tournamentId: tournament.id },
-				select: { id: true },
-			});
-			if (!team) {
-				return res.status(404).json({
-					message: 'Team not found in this tournament.',
-				});
-			}
-		}
-
-		if (
-			req.user.role === 'BDS' &&
-			tournament.bdsId !== req.user.id
-		) {
-			return res.status(403).json({
-				message: 'You are not allowed to view eligible players for this tournament.',
-			});
-		}
-
-		if (req.user.role === 'PLAYER') {
-			if (!teamId) {
-				return res.status(403).json({
-					message: 'Only a team captain can view eligible players for a team.',
-				});
-			}
-			const captainMembership = await prisma.teamMember.findFirst({
-				where: {
-					tournamentId: tournament.id,
-					teamId,
-					userId: req.user.id,
-					role: 'CAPTAIN',
-				},
-			});
-			if (!captainMembership) {
-				return res.status(403).json({
-					message: 'Only the designated captain can view eligible players for this team.',
-				});
-			}
-		}
+		const { tournament } = authCheck;
 
 		const players = await prisma.user.findMany({
 			where: {

@@ -195,3 +195,101 @@ export function calculateExpectedFixtures(tournament, teams = [], groups = [], l
     hasBye: groupSummaries.some((g) => g.hasBye),
   };
 }
+
+/**
+ * Resolves finished-match winner metadata strictly for FINISHED matches.
+ * Uses persisted `winnerTeamId` first (handling forfeits and tiebreakers cleanly),
+ * falling back to numeric score comparison only when `winnerTeamId` is unset.
+ * Upcoming, live, and cancelled matches are never marked as won.
+ */
+export function resolveFinishedMatchOutcome(match) {
+  const isFinished = match?.status
+    ? match.status === 'FINISHED'
+    : getMatchDisplayStatus(match) === 'FINISHED';
+  if (!isFinished) {
+    return {
+      isFinished: false,
+      homeWon: false,
+      awayWon: false,
+      isDraw: false,
+      winnerTeamId: null,
+    };
+  }
+
+  const homeId = match?.homeTeam?.id || match?.homeTeamId || null;
+  const awayId = match?.awayTeam?.id || match?.awayTeamId || null;
+  let winnerTeamId = match?.winnerTeamId || null;
+
+  if (
+    !winnerTeamId &&
+    match?.homeScore !== null &&
+    match?.homeScore !== undefined &&
+    match?.awayScore !== null &&
+    match?.awayScore !== undefined
+  ) {
+    const hs = Number(match.homeScore);
+    const as = Number(match.awayScore);
+    if (Number.isFinite(hs) && Number.isFinite(as)) {
+      if (hs > as) winnerTeamId = homeId;
+      else if (as > hs) winnerTeamId = awayId;
+    }
+  }
+
+  const homeWon = Boolean(winnerTeamId && homeId && winnerTeamId === homeId);
+  const awayWon = Boolean(winnerTeamId && awayId && winnerTeamId === awayId);
+  const isDraw = !homeWon && !awayWon;
+
+  return {
+    isFinished: true,
+    homeWon,
+    awayWon,
+    isDraw,
+    winnerTeamId: homeWon ? homeId : awayWon ? awayId : null,
+  };
+}
+
+/**
+ * Returns SofaScore-style font weight classes for team names and scores:
+ * - FINISHED with winner: winner -> font-bold, loser -> font-normal
+ * - FINISHED draw: both -> equal weight (drawClass, default 'font-semibold')
+ * - Upcoming / Live / Cancelled: preserves default weights (no winner highlight)
+ */
+export function getFinishedMatchWeightClasses(
+  match,
+  {
+    winnerClass = 'font-bold',
+    loserClass = 'font-normal',
+    drawClass = 'font-semibold',
+    defaultNameClass = 'font-semibold',
+    defaultScoreClass = 'font-bold',
+  } = {}
+) {
+  const outcome = resolveFinishedMatchOutcome(match);
+  if (!outcome.isFinished) {
+    return {
+      ...outcome,
+      homeNameClass: defaultNameClass,
+      awayNameClass: defaultNameClass,
+      homeScoreClass: defaultScoreClass,
+      awayScoreClass: defaultScoreClass,
+    };
+  }
+
+  if (outcome.isDraw) {
+    return {
+      ...outcome,
+      homeNameClass: drawClass,
+      awayNameClass: drawClass,
+      homeScoreClass: drawClass,
+      awayScoreClass: drawClass,
+    };
+  }
+
+  return {
+    ...outcome,
+    homeNameClass: outcome.homeWon ? winnerClass : loserClass,
+    awayNameClass: outcome.awayWon ? winnerClass : loserClass,
+    homeScoreClass: outcome.homeWon ? winnerClass : loserClass,
+    awayScoreClass: outcome.awayWon ? winnerClass : loserClass,
+  };
+}

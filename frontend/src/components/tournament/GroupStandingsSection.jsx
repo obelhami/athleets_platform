@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   computeStandings,
@@ -7,6 +8,7 @@ import {
 } from '../../utils/leagueStandings';
 import {
   formatMatchKickoff,
+  getFinishedMatchWeightClasses,
   getMatchDisplayStatus,
   getMatchStatusBadge,
 } from '../../utils/matchSchedule';
@@ -15,7 +17,8 @@ import { GroupTopThreePodium } from './GroupTopThreePodium';
 import { LeagueStandingsCard } from './LeagueStandingsCard';
 import { TeamCrest } from './TournamentVisuals';
 
-function GroupMatchResultsTable({ groupName, groupMatches = [] }) {
+function GroupMatchResultsTable({ groupName, groupMatches = [], collapsible = false }) {
+  const [expanded, setExpanded] = useState(!collapsible);
   if (!groupMatches || groupMatches.length === 0) return null;
 
   const sorted = [...groupMatches].sort((a, b) => {
@@ -29,20 +32,89 @@ function GroupMatchResultsTable({ groupName, groupMatches = [] }) {
   return (
     <div
       data-testid={`group-matches-table-${groupName.toLowerCase().replace(/\s+/g, '-')}`}
-      className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs"
+      className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/80 px-4 py-3 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-[#F7F9FB]/80 px-4 py-3 sm:px-5">
         <div>
-          <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#547792]">
-            {groupName} · Match Classification
-          </p>
-          <h4 className="text-xs font-extrabold text-[#213448] sm:text-sm">
-            Group Results ({sorted.length} {sorted.length === 1 ? 'Match' : 'Matches'})
+          <h4 className="text-xs font-bold text-[#213448] sm:text-sm">
+            {groupName} · Group Results ({sorted.length})
           </h4>
         </div>
+        {collapsible && (
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            className="cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#547792] transition hover:text-[#213448]"
+          >
+            {expanded ? 'Hide matches' : 'Show matches'}
+          </button>
+        )}
       </div>
 
-      <div className="overflow-x-auto">
+      {expanded && (
+        <>
+          {/* Mobile (<sm): clean match classification rows */}
+          <div className="divide-y divide-slate-100 px-4 py-2 sm:hidden">
+            {sorted.map((match) => {
+              const displayStatus = getMatchDisplayStatus(match);
+              const badge = getMatchStatusBadge(displayStatus);
+              const kickoff = formatMatchKickoff(match.scheduledAt);
+              const showScore =
+                (displayStatus === 'LIVE' || displayStatus === 'FINISHED') &&
+                match.homeScore !== null &&
+                match.awayScore !== null;
+              const { homeNameClass, awayNameClass, homeScoreClass, awayScoreClass } =
+                getFinishedMatchWeightClasses(match);
+
+              return (
+                <Link
+                  key={`mobile-${match.id}`}
+                  to={`/dashboard/matches/${match.id}`}
+                  className="block space-y-2 py-3 first:pt-1 last:pb-1"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#547792]">
+                    <span className="font-bold">Round {match.roundNumber || 1}</span>
+                    <div className="flex items-center gap-2">
+                      <span>{kickoff ? kickoff.short : 'TBD'}</span>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${badge.lightClasses}`}
+                      >
+                        {badge.shortLabel}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+                    <div className="flex min-w-0 items-center justify-end gap-1.5 text-right">
+                      <span className={`truncate text-xs text-[#213448] ${homeNameClass}`}>
+                        {match.homeTeam?.name || 'Home'}
+                      </span>
+                      <TeamCrest team={match.homeTeam} size="xs" />
+                    </div>
+                    <span className="rounded-lg bg-[#213448] px-2.5 py-0.5 text-xs text-[#EAE0CF] tabular-nums">
+                      {showScore ? (
+                        <span className="inline-flex items-center gap-1">
+                          <span className={homeScoreClass}>{match.homeScore}</span>
+                          <span className="font-normal opacity-80">–</span>
+                          <span className={awayScoreClass}>{match.awayScore}</span>
+                        </span>
+                      ) : (
+                        <span className="font-bold">vs</span>
+                      )}
+                    </span>
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <TeamCrest team={match.awayTeam} size="xs" />
+                      <span className={`truncate text-xs text-[#213448] ${awayNameClass}`}>
+                        {match.awayTeam?.name || 'Away'}
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+
+          {/* Tablet & Desktop (sm+): classification table */}
+          <div className="hidden overflow-x-auto sm:block">
         <table className="w-full min-w-[540px] border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-slate-200 bg-white text-[10px] font-bold uppercase tracking-wider text-[#547792]">
@@ -63,14 +135,8 @@ function GroupMatchResultsTable({ groupName, groupMatches = [] }) {
                 (displayStatus === 'LIVE' || displayStatus === 'FINISHED') &&
                 match.homeScore !== null &&
                 match.awayScore !== null;
-              const homeWon =
-                displayStatus === 'FINISHED' &&
-                (match.winnerTeamId === match.homeTeamId ||
-                  (showScore && Number(match.homeScore) > Number(match.awayScore)));
-              const awayWon =
-                displayStatus === 'FINISHED' &&
-                (match.winnerTeamId === match.awayTeamId ||
-                  (showScore && Number(match.awayScore) > Number(match.homeScore)));
+              const { homeNameClass, awayNameClass, homeScoreClass, awayScoreClass } =
+                getFinishedMatchWeightClasses(match);
 
               return (
                 <tr key={match.id} className="transition hover:bg-slate-50/80">
@@ -79,11 +145,7 @@ function GroupMatchResultsTable({ groupName, groupMatches = [] }) {
                   </td>
                   <td className="max-w-[160px] px-2 py-2.5 text-right">
                     <div className="flex items-center justify-end gap-2">
-                      <span
-                        className={`truncate ${
-                          homeWon ? 'font-black text-[#213448]' : 'font-semibold text-[#213448]'
-                        }`}
-                      >
+                      <span className={`truncate text-[#213448] ${homeNameClass}`}>
                         {match.homeTeam?.name || 'Home'}
                       </span>
                       <TeamCrest team={match.homeTeam} size="xs" />
@@ -92,7 +154,7 @@ function GroupMatchResultsTable({ groupName, groupMatches = [] }) {
                   <td className="whitespace-nowrap px-2 py-2.5 text-center">
                     <Link
                       to={`/dashboard/matches/${match.id}`}
-                      className={`inline-flex min-w-[52px] items-center justify-center rounded-lg px-2 py-1 text-xs font-black tabular-nums transition ${
+                      className={`inline-flex min-w-[52px] items-center justify-center rounded-lg px-2 py-1 text-xs tabular-nums transition ${
                         displayStatus === 'LIVE'
                           ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-300'
                           : displayStatus === 'FINISHED'
@@ -100,17 +162,21 @@ function GroupMatchResultsTable({ groupName, groupMatches = [] }) {
                             : 'bg-slate-100 text-[#547792] hover:bg-slate-200'
                       }`}
                     >
-                      {showScore ? `${match.homeScore} – ${match.awayScore}` : 'vs'}
+                      {showScore ? (
+                        <span className="inline-flex items-center gap-1">
+                          <span className={homeScoreClass}>{match.homeScore}</span>
+                          <span className="font-normal opacity-80">–</span>
+                          <span className={awayScoreClass}>{match.awayScore}</span>
+                        </span>
+                      ) : (
+                        <span className="font-bold">vs</span>
+                      )}
                     </Link>
                   </td>
                   <td className="max-w-[160px] px-2 py-2.5">
                     <div className="flex items-center gap-2">
                       <TeamCrest team={match.awayTeam} size="xs" />
-                      <span
-                        className={`truncate ${
-                          awayWon ? 'font-black text-[#213448]' : 'font-semibold text-[#213448]'
-                        }`}
-                      >
+                      <span className={`truncate text-[#213448] ${awayNameClass}`}>
                         {match.awayTeam?.name || 'Away'}
                       </span>
                     </div>
@@ -131,6 +197,8 @@ function GroupMatchResultsTable({ groupName, groupMatches = [] }) {
           </tbody>
         </table>
       </div>
+        </>
+      )}
     </div>
   );
 }
@@ -154,6 +222,7 @@ export function GroupStandingsSection({
   onRetryMatches,
   onSelectTeam,
   showGroupPodiums = true,
+  collapsibleGroupMatches = false,
 }) {
   const sortedGroups = [...(groups || [])].sort((a, b) =>
     (a?.name || '').localeCompare(b?.name || '', undefined, { numeric: true })
@@ -285,6 +354,7 @@ export function GroupStandingsSection({
               <GroupMatchResultsTable
                 groupName={info.group.name}
                 groupMatches={info.groupMatches}
+                collapsible={collapsibleGroupMatches}
               />
             </div>
           ))}

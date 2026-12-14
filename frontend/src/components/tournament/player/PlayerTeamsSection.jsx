@@ -24,7 +24,6 @@ export function PlayerTeamsSection({
 }) {
   const isLeague = tournament.format === 'LIGA';
   const [searchQuery, setSearchQuery] = useState('');
-  const [expandedTeamId, setExpandedTeamId] = useState(initialExpandedTeamId);
 
   const dbTeamCount = tournament._count?.teams ?? teams.length;
 
@@ -34,12 +33,11 @@ export function PlayerTeamsSection({
     return teams.filter((team) => {
       const teamName = (team.name || '').toLowerCase();
       const groupName = isLeague ? '' : (resolveGroupName(team.groupId) || '').toLowerCase();
-      const memberHit = (team.members || []).some((m) => {
-        const u = m.user;
-        const full = `${u?.firstName || ''} ${u?.lastName || ''} ${u?.intraLogin || ''}`.toLowerCase();
-        return full.includes(q);
-      });
-      return teamName.includes(q) || groupName.includes(q) || memberHit;
+      const captain = getTeamCaptainMember(team)?.user;
+      const captainStr = captain
+        ? `${captain.firstName || ''} ${captain.lastName || ''} ${captain.intraLogin || ''}`.toLowerCase()
+        : '';
+      return teamName.includes(q) || groupName.includes(q) || captainStr.includes(q);
     });
   }, [teams, searchQuery, resolveGroupName, isLeague]);
 
@@ -62,10 +60,10 @@ export function PlayerTeamsSection({
           <div className="w-full sm:w-64">
             <Input
               id="player-teams-search"
-              label="Search clubs or players"
+              label="Search clubs or captains"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Club name or @intra..."
+              placeholder="Club name or captain..."
             />
           </div>
         )}
@@ -126,183 +124,87 @@ export function PlayerTeamsSection({
             const isReady = rosterCount >= minPlayers;
             const fillPct = Math.min(100, Math.round((rosterCount / maxPlayers) * 100));
             const isMine = myTeamId && team.id === myTeamId;
-            const isExpanded = expandedTeamId === team.id;
 
             return (
               <article
                 key={team.id}
-                className={`flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border bg-white shadow-2xs transition ${isMine
-                  ? 'border-[#213448] ring-2 ring-[#94B4C1]/50'
-                  : 'border-slate-200 hover:border-[#547792] hover:shadow-md'
+                className={`flex min-w-0 flex-col justify-between rounded-2xl border bg-white p-5 transition ${isMine
+                  ? 'border-[#213448] ring-2 ring-[#94B4C1]/35'
+                  : 'border-slate-200/80 hover:border-[#94B4C1]'
                   }`}
               >
-                {/* Club Dark Navy Banner */}
-                <div className={`relative px-5 pb-4 pt-4 text-white ${theme.heroBg}`}>
-                  <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${theme.heroAccentBar}`} />
-                  <div className="flex flex-wrap items-start justify-between gap-2.5 sm:flex-nowrap sm:gap-3">
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
                       <TeamCrest team={team} size="md" />
                       <div className="min-w-0">
-                        <h4 className="break-words text-base font-extrabold tracking-tight text-white">
+                        <h4 className="break-words text-base font-bold tracking-tight text-[#213448]">
                           {team.name}
                         </h4>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          {isLeague ? (
-                            <span className="rounded bg-white/15 px-2 py-0.5 text-[10px] font-bold text-[#EAE0CF]">
-                              Single League
-                            </span>
-                          ) : (
-                            groupName && (
-                              <span className="rounded bg-white/15 px-2 py-0.5 text-[10px] font-bold text-[#EAE0CF]">
-                                {groupName}
-                              </span>
-                            )
-                          )}
-                          {isMine && (
-                            <span className="rounded bg-[#EAE0CF] px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#213448]">
-                              My Club
-                            </span>
-                          )}
-                        </div>
+                        <p className="mt-0.5 text-xs text-[#547792]">
+                          {isLeague ? 'League' : groupName || 'Club'} · {rosterCount}/{maxPlayers} players
+                          {isMine ? ' · My Club' : ''}
+                        </p>
                       </div>
                     </div>
 
                     <span
-                      className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${isReady
-                        ? 'border-emerald-300/60 bg-emerald-500/20 text-emerald-100'
-                        : 'border-[#EAE0CF]/40 bg-white/10 text-[#EAE0CF]'
+                      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${isReady
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-slate-200 bg-[#F7F9FB] text-[#547792]'
                         }`}
                     >
                       {isReady ? 'Ready' : 'Building'}
                     </span>
                   </div>
-                </div>
 
-                {/* Club Body */}
-                <div className="flex flex-1 flex-col justify-between p-5">
-                  <div className="space-y-4">
-                    {/* Squad Capacity */}
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-[#547792]">Squad Size</span>
-                        <span className="font-extrabold text-[#213448]">
-                          {rosterCount} / {maxPlayers} players
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                        <div
-                          className={`h-full rounded-full ${theme.progressFill}`}
-                          style={{ width: `${fillPct}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Captain Card */}
-                    <div>
-                      <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#547792]">
-                        Team Captain
+                  {/* Captain */}
+                  <div>
+                    <p className="mb-1.5 text-xs font-medium text-[#547792]">Captain</p>
+                    {captain?.user ? (
+                      <FootballPlayerCard
+                        variant="compact"
+                        theme={
+                          captain.user.id ? playerCardThemesById[captain.user.id] || 'elite' : 'elite'
+                        }
+                        player={captain.user}
+                        role="CAPTAIN"
+                        team={team}
+                        stats={captain.user.id ? playerStatsById[captain.user.id] || null : null}
+                        onClick={() =>
+                          onOpenPlayer({
+                            user: captain.user,
+                            role: 'CAPTAIN',
+                            team,
+                            teamName: team.name,
+                            groupName,
+                            joinedAt: captain.joinedAt,
+                            stats: captain.user.id ? playerStatsById[captain.user.id] || null : null,
+                            cardTheme: captain.user.id
+                              ? playerCardThemesById[captain.user.id] || 'elite'
+                              : 'elite',
+                          })
+                        }
+                      />
+                    ) : (
+                      <p className="rounded-xl bg-[#F7F9FB] px-3 py-2 text-xs text-[#547792]">
+                        No captain assigned
                       </p>
-                      {captain?.user ? (
-                        <FootballPlayerCard
-                          variant="compact"
-                          theme={
-                            captain.user.id ? playerCardThemesById[captain.user.id] || 'elite' : 'elite'
-                          }
-                          player={captain.user}
-                          role="CAPTAIN"
-                          team={team}
-                          stats={captain.user.id ? playerStatsById[captain.user.id] || null : null}
-                          onClick={() =>
-                            onOpenPlayer({
-                              user: captain.user,
-                              role: 'CAPTAIN',
-                              team,
-                              teamName: team.name,
-                              groupName,
-                              joinedAt: captain.joinedAt,
-                              stats: captain.user.id ? playerStatsById[captain.user.id] || null : null,
-                              cardTheme: captain.user.id
-                                ? playerCardThemesById[captain.user.id] || 'elite'
-                                : 'elite',
-                            })
-                          }
-                        />
-                      ) : (
-                        <p className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-2.5 text-xs text-[#547792]">
-                          Captain not yet assigned
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Squad Roster List (expandable) */}
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#547792]">
-                          Squad ({members.length})
-                        </p>
-                        {members.length > 4 && (
-                          <button
-                            type="button"
-                            onClick={() => setExpandedTeamId(isExpanded ? '' : team.id)}
-                            className="text-[11px] font-bold text-[#547792] underline hover:text-[#213448]"
-                          >
-                            {isExpanded ? 'Show less' : `View all ${members.length}`}
-                          </button>
-                        )}
-                      </div>
-
-                      {members.length === 0 ? (
-                        <p className="mt-1.5 text-xs text-[#547792]">No players on roster yet.</p>
-                      ) : (
-                        <div className="mt-2 space-y-2">
-                          {(isExpanded ? members : members.slice(0, 4)).map((member) => {
-                            const p = member.user;
-                            const uid = p?.id || member.userId;
-                            const memberStats = uid ? playerStatsById[uid] || null : null;
-                            const memberCardTheme = uid
-                              ? playerCardThemesById[uid] || 'elite'
-                              : 'elite';
-                            return (
-                              <FootballPlayerCard
-                                key={member.id || uid}
-                                variant="compact"
-                                theme={memberCardTheme}
-                                player={p}
-                                role={member.role}
-                                team={team}
-                                stats={memberStats}
-                                onClick={() =>
-                                  onOpenPlayer({
-                                    user: p,
-                                    role: member.role,
-                                    team,
-                                    teamName: team.name,
-                                    groupName,
-                                    joinedAt: member.joinedAt,
-                                    stats: memberStats,
-                                    cardTheme: memberCardTheme,
-                                  })
-                                }
-                              />
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
+                    )}
                   </div>
-
-                  {isMine && (
-                    <div className="mt-4 border-t border-slate-100 pt-3">
-                      <button
-                        type="button"
-                        onClick={onOpenMyTeam}
-                        className="flex min-h-[38px] w-full items-center justify-center rounded-lg bg-[#213448] px-3 py-2 text-xs font-bold text-[#EAE0CF] transition hover:bg-[#547792]"
-                      >
-                        Go to My Team &rarr;
-                      </button>
-                    </div>
-                  )}
                 </div>
+
+                {isMine && (
+                  <div className="mt-4 border-t border-slate-100 pt-3">
+                    <button
+                      type="button"
+                      onClick={onOpenMyTeam}
+                      className="flex min-h-[36px] w-full cursor-pointer items-center justify-center rounded-xl bg-[#213448] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#2c445e]"
+                    >
+                      Go to My Team &rarr;
+                    </button>
+                  </div>
+                )}
               </article>
             );
           })}
