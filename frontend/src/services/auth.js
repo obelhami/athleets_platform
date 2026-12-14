@@ -100,6 +100,7 @@ async function request(path, options = {}, hasRetried = false) {
   if (!response.ok) {
     const error = new Error(data?.message || `Request failed (${response.status})`);
     error.status = response.status;
+    console.log("Request failed here !!! :", error);
     if (data?.code) error.code = data.code;
     if (data?.details !== undefined) error.details = data.details;
     error.data = data;
