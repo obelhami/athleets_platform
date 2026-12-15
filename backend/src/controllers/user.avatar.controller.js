@@ -59,7 +59,8 @@ export async function getUserAvatar(req, res) {
 		res.setHeader('Content-Type', image.contentType);
 		res.setHeader('Cache-Control', 'private, max-age=900');
 		res.setHeader('X-Content-Type-Options', 'nosniff');
-		res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+		// res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+		res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
 		return res.status(200).send(image.buffer);
 	} catch (error) {
 		console.error('GET USER AVATAR ERROR:', error.message);
