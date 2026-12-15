@@ -393,7 +393,7 @@ export function Tournaments() {
               </p>
             </div>
             <Link
-              to={buildTournamentUrl(createdTournament, '', tournaments)}
+              to={buildTournamentUrl(createdTournament)}
               className="inline-flex min-h-[38px] shrink-0 items-center justify-center rounded-lg bg-[#213448] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#547792]"
             >
               {createdTournament.format === 'LIGA'
@@ -756,7 +756,7 @@ export function Tournaments() {
               const season = deriveSeasonLabel(item.startDate);
               const dbTeams = item._count?.teams ?? 0;
               const canManageItem = canManageTournamentForUser(user, item);
-              const itemHref = buildTournamentUrl(item, '', tournaments);
+              const itemHref = buildTournamentUrl(item);
 
               return (
                 <article

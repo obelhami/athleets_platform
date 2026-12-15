@@ -382,7 +382,7 @@ export function Market() {
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             {selectedTournament && (
               <Link
-                to={buildTournamentUrl(selectedTournament, '', tournaments)}
+                to={buildTournamentUrl(selectedTournament)}
                 className="inline-flex min-h-[36px] items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-[#213448] transition hover:border-[#94B4C1] hover:bg-slate-50"
               >
                 Open Tournament &rarr;

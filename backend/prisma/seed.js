@@ -4,7 +4,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/index.js';
 
 const adapter = new PrismaPg({
-	connectionString: process.env.DIRECT_URL,
+	connectionString: process.env.DIRECT_URL || process.env.DATABASE_URL,
 });
 const prisma = new PrismaClient({ adapter });
 

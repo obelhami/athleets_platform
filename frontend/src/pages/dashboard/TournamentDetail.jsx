@@ -40,10 +40,8 @@ import {
 import { getTournamentTheme } from '../../utils/tournamentTheme';
 import {
   buildTournamentUrl,
-  getTournamentSlug,
   isUuid,
   resolveTabFromUrlSection,
-  resolveTournamentFromParam,
 } from '../../utils/tournamentRoutes';
 import { buildTournamentPlayerCardMeta } from '../../utils/playerCardClassification';
 import { TournamentHeader } from '../../components/tournament/TournamentHeader';
@@ -152,101 +150,50 @@ function getInitialMatchForm(format) {
   };
 }
 
-export function TournamentDetail() {
-  const { slug, '*': extraWildcard, section: sectionParam } = useParams();
-  const location = useLocation();
-  const navigate = useNavigate();
-  const { user } = useOutletContext();
+function normalizeLegacyBookmark(value) {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
 
-  const [allTournaments, setAllTournaments] = useState([]);
-  const [resolving, setResolving] = useState(true);
-  const [resolveError, setResolveError] = useState('');
-  const resolvedSlugFetchRef = useRef('');
-
-  const resolvedTournament = useMemo(
-    () => resolveTournamentFromParam(slug, allTournaments),
-    [slug, allTournaments]
-  );
+function LegacyBookmarkRedirect({ rawParam, sectionSegment, search }) {
+  const [status, setStatus] = useState('resolving');
+  const [targetPath, setTargetPath] = useState('');
 
   useEffect(() => {
     let active = true;
-
-    async function resolveFromDirectory() {
-      // Avoid redundant refetch when slug resolves cleanly or was already queried
-      if (resolvedTournament || resolvedSlugFetchRef.current === slug) {
-        setResolving(false);
-        setResolveError('');
-        return;
-      }
-
-      resolvedSlugFetchRef.current = slug;
-      setResolving(true);
-      setResolveError('');
-      try {
-        const data = await getTournaments();
+    getTournaments()
+      .then((data) => {
         if (!active) return;
-        const list = data?.tournaments || [];
-        setAllTournaments(list);
-      } catch (err) {
-        if (!active) return;
-        setResolveError(err.message || 'Unable to load tournaments directory.');
-      } finally {
-        if (active) setResolving(false);
-      }
-    }
-
-    resolveFromDirectory();
+        const list = Array.isArray(data?.tournaments) ? data.tournaments : [];
+        const needle = normalizeLegacyBookmark(rawParam);
+        const match = list.find((item) => {
+          const base = normalizeLegacyBookmark(item?.name);
+          const withCampus = item?.campus
+            ? `${base}-${normalizeLegacyBookmark(item.campus)}`
+            : base;
+          return base === needle || withCampus === needle;
+        });
+        if (match?.id) {
+          setTargetPath(buildTournamentUrl(match.id, sectionSegment));
+          setStatus('found');
+        } else {
+          setStatus('not_found');
+        }
+      })
+      .catch(() => {
+        if (active) setStatus('not_found');
+      });
     return () => {
       active = false;
     };
-  }, [slug, resolvedTournament]);
+  }, [rawParam, sectionSegment]);
 
-  const canonicalSlug = useMemo(
-    () => (resolvedTournament ? getTournamentSlug(resolvedTournament, allTournaments) : ''),
-    [resolvedTournament, allTournaments]
-  );
-
-  const rawSection = extraWildcard ? `__invalid__/${extraWildcard}` : sectionParam || '';
-  const { tabId: requestedTabId, isValidSyntax: isSectionSyntaxValid } = useMemo(
-    () => resolveTabFromUrlSection(rawSection),
-    [rawSection]
-  );
-
-  // Redirect legacy paths (/tournament/:id, /dashboard/tournaments/:id) or raw UUID slugs cleanly
-  useEffect(() => {
-    if (!resolvedTournament || !canonicalSlug) return;
-    const isLegacyPrefix =
-      location.pathname.startsWith('/dashboard/tournaments/') ||
-      location.pathname.startsWith('/tournament/');
-    const shouldCanonicalize =
-      isLegacyPrefix || isUuid(slug) || String(slug || '') !== canonicalSlug;
-
-    if (!shouldCanonicalize) return;
-
-    const sectionSegment = extraWildcard
-      ? extraWildcard
-      : isSectionSyntaxValid && requestedTabId
-        ? requestedTabId
-        : sectionParam || '';
-    const canonicalPath = buildTournamentUrl(canonicalSlug, sectionSegment, allTournaments);
-    if (canonicalPath && location.pathname !== canonicalPath) {
-      navigate(`${canonicalPath}${location.search || ''}`, { replace: true });
-    }
-  }, [
-    resolvedTournament,
-    canonicalSlug,
-    slug,
-    sectionParam,
-    extraWildcard,
-    isSectionSyntaxValid,
-    requestedTabId,
-    allTournaments,
-    location.pathname,
-    location.search,
-    navigate,
-  ]);
-
-  if (resolving && !resolvedTournament) {
+  if (status === 'resolving') {
     return (
       <div className="flex min-h-[320px] w-full flex-1 items-center justify-center p-4 sm:p-6 lg:p-10">
         <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-6 py-5 text-sm font-semibold text-[#213448] shadow-2xs">
@@ -257,49 +204,88 @@ export function TournamentDetail() {
     );
   }
 
-  if (resolveError || !resolvedTournament) {
-    return (
-      <div data-testid="tournament-not-found" className="w-full p-4 sm:p-6 lg:p-10">
-        <div className="mx-auto max-w-xl space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-2xs sm:p-8">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[#547792]">
-            404 · Competition Not Found
-          </p>
-          <h2 className="text-xl font-bold tracking-tight text-[#213448]">
-            Tournament not found
-          </h2>
-          <p className="text-sm text-[#547792]">
-            {resolveError ||
-              `No tournament matches "${slug}" or you do not have access to this competition.`}
-          </p>
-          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-            <Link
-              to="/tournaments"
-              className="inline-flex min-h-[40px] items-center justify-center rounded-xl bg-[#213448] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#547792]"
-            >
-              Browse Tournaments
-            </Link>
-            <Link
-              to="/dashboard"
-              className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#213448] transition hover:border-[#94B4C1] hover:bg-slate-50"
-            >
-              Dashboard Overview
-            </Link>
-          </div>
+  if (status === 'found' && targetPath) {
+    return <Navigate to={`${targetPath}${search || ''}`} replace />;
+  }
+
+  return (
+    <div data-testid="tournament-not-found" className="w-full p-4 sm:p-6 lg:p-10">
+      <div className="mx-auto max-w-xl space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-2xs sm:p-8">
+        <p className="text-xs font-semibold uppercase tracking-wider text-[#547792]">
+          404 · Competition Not Found
+        </p>
+        <h2 className="text-xl font-bold tracking-tight text-[#213448]">
+          Tournament not found
+        </h2>
+        <p className="text-sm text-[#547792]">
+          No tournament matches &ldquo;{rawParam}&rdquo; or you do not have access to this competition.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+          <Link
+            to="/tournaments"
+            className="inline-flex min-h-[40px] items-center justify-center rounded-xl bg-[#213448] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#547792]"
+          >
+            Browse Tournaments
+          </Link>
+          <Link
+            to="/dashboard"
+            className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-[#213448] transition hover:border-[#94B4C1] hover:bg-slate-50"
+          >
+            Dashboard Overview
+          </Link>
         </div>
       </div>
+    </div>
+  );
+}
+
+export function TournamentDetail() {
+  const { tournamentId: rawTournamentParam, '*': extraWildcard, section: sectionParam } = useParams();
+  const location = useLocation();
+  const { user } = useOutletContext();
+
+  const rawSection = extraWildcard ? `__invalid__/${extraWildcard}` : sectionParam || '';
+  const { tabId: requestedTabId, isValidSyntax: isSectionSyntaxValid } = useMemo(
+    () => resolveTabFromUrlSection(rawSection),
+    [rawSection]
+  );
+
+  const sectionSegment = extraWildcard
+    ? extraWildcard
+    : isSectionSyntaxValid && requestedTabId
+      ? requestedTabId
+      : sectionParam || '';
+
+  const trimmedId = String(rawTournamentParam || '').trim();
+  const hasValidUuid = isUuid(trimmedId);
+
+  if (!hasValidUuid) {
+    return (
+      <LegacyBookmarkRedirect
+        rawParam={trimmedId}
+        sectionSegment={sectionSegment}
+        search={location.search}
+      />
     );
+  }
+
+  const isLegacyPrefix =
+    location.pathname.startsWith('/dashboard/tournaments/') ||
+    location.pathname.startsWith('/tournament/');
+
+  if (isLegacyPrefix) {
+    const canonicalPath = buildTournamentUrl(trimmedId, sectionSegment);
+    return <Navigate to={`${canonicalPath}${location.search || ''}`} replace />;
   }
 
   if (user?.role === ROLES.PLAYER) {
     return (
       <PlayerTournamentView
-        tournamentId={resolvedTournament.id}
+        tournamentId={trimmedId}
         user={user}
-        tournamentSlug={canonicalSlug}
         urlSection={rawSection}
         requestedTabId={requestedTabId}
         isSectionSyntaxValid={isSectionSyntaxValid}
-        initialAllTournaments={allTournaments}
       />
     );
   }
@@ -307,13 +293,11 @@ export function TournamentDetail() {
   if (user?.role === ROLES.SUPER_USER || user?.role === ROLES.BDS) {
     return (
       <OrganizerTournamentDetail
-        tournamentId={resolvedTournament.id}
+        tournamentId={trimmedId}
         user={user}
-        tournamentSlug={canonicalSlug}
         urlSection={rawSection}
         requestedTabId={requestedTabId}
         isSectionSyntaxValid={isSectionSyntaxValid}
-        initialAllTournaments={allTournaments}
       />
     );
   }
@@ -324,7 +308,6 @@ export function TournamentDetail() {
 function OrganizerTournamentDetail({
   tournamentId,
   user,
-  tournamentSlug = '',
   urlSection = '',
   requestedTabId = 'overview',
   isSectionSyntaxValid = true,
@@ -1709,14 +1692,9 @@ function OrganizerTournamentDetail({
 
   const selectTab = useCallback(
     (nextTabId) => {
-      const targetUrl = buildTournamentUrl(
-        tournamentSlug || tournament || tournamentId,
-        nextTabId,
-        allTournaments
-      );
-      navigate(targetUrl);
+      navigate(buildTournamentUrl(tournamentId, nextTabId));
     },
-    [navigate, tournamentSlug, tournament, tournamentId, allTournaments]
+    [navigate, tournamentId]
   );
 
   const isWaitingForRoleTabResolution = loadingTeams && activeTab === 'management';
@@ -1762,8 +1740,7 @@ function OrganizerTournamentDetail({
         tournament={tournament}
         allTournaments={allTournaments}
         onSwitchTournament={(nextId) => {
-          const nextTournament = allTournaments.find((item) => item.id === nextId);
-          navigate(buildTournamentUrl(nextTournament || nextId, '', allTournaments));
+          navigate(buildTournamentUrl(nextId));
         }}
         theme={theme}
         tabs={tabs}

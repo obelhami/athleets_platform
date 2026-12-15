@@ -34,7 +34,6 @@ const STATUS_META = {
  */
 export function MatchBoard({
   match,
-  allTournaments = [],
   backToMatchesUrl = '/tournaments',
   onRefresh,
 }) {
@@ -96,7 +95,7 @@ export function MatchBoard({
 
           {match.tournament && (
             <Link
-              to={buildTournamentUrl(match.tournament, '', allTournaments)}
+              to={buildTournamentUrl(match.tournament)}
               className="inline-flex min-h-[34px] max-w-full items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1 text-xs font-medium text-[#94B4C1] transition hover:border-[#94B4C1]/40 hover:text-white"
             >
               <span className="truncate">{match.tournament.name}</span>
