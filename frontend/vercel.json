@@ -1,5 +1,10 @@
+
 {
   "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://athleets-platform.onrender.com/api/$1"
+    },
     {
       "source": "/(.*)",
       "destination": "/index.html"
