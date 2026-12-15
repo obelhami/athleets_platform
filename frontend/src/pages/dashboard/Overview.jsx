@@ -220,7 +220,7 @@ export function Overview() {
                 return (
                   <Link
                     key={item.id}
-                    to={buildTournamentUrl(item, '', tournaments)}
+                    to={buildTournamentUrl(item)}
                     className="flex min-w-0 flex-col justify-between gap-2 rounded-xl px-2 py-3 transition-colors hover:bg-[#F7F9FB] sm:flex-row sm:items-center"
                   >
                     <div className="min-w-0 flex-1">

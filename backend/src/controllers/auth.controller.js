@@ -35,7 +35,7 @@ const AUTH_USER_SELECT = {
 
 const ALLOWED_CAMPUSES = new Set(['Khouribga', 'Benguerir', 'Tetouan', 'Rabat']);
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE_REGEX = /^[+\d][\d\s().-]{6,24}$/;
+const PHONE_REGEX = /^(?:0\d{9}|\+212\d{9})$/;
 const RESET_TOKEN_TTL_MS = 15 * 60 * 1000;
 
 // Precomputed valid bcrypt cost-12 hash used for constant-time comparison when an account is absent

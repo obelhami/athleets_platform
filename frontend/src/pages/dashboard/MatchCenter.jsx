@@ -13,7 +13,6 @@ import {
   deleteMatchEvent,
   finishMatch,
   getMatchById,
-  getTournaments,
   startMatch,
   updateFinishedMatchResult,
   updateMatchEvent,
@@ -51,21 +50,6 @@ export function MatchCenter() {
   const location = useLocation();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const [allTournaments, setAllTournaments] = useState([]);
-
-  useEffect(() => {
-    let active = true;
-    getTournaments()
-      .then((res) => {
-        if (active && Array.isArray(res?.tournaments)) {
-          setAllTournaments(res.tournaments);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const [match, setMatch] = useState(null);
   const [canManage, setCanManage] = useState(false);
@@ -135,17 +119,13 @@ export function MatchCenter() {
 
   const backToMatchesUrl = useMemo(() => {
     if (match?.tournament?.id) {
-      return buildTournamentUrl(
-        match.tournament,
-        'matches',
-        allTournaments
-      );
+      return buildTournamentUrl(match.tournament, 'matches');
     }
     if (savedTournamentReturn) {
       return savedTournamentReturn;
     }
     return '/tournaments';
-  }, [match?.tournament, allTournaments, savedTournamentReturn]);
+  }, [match?.tournament, savedTournamentReturn]);
 
   useEffect(() => {
     setActionError('');
@@ -390,7 +370,6 @@ export function MatchCenter() {
       {/* Redesigned Athleets x 1337 Match Board */}
       <MatchBoard
         match={match}
-        allTournaments={allTournaments}
         backToMatchesUrl={backToMatchesUrl}
         onRefresh={loadMatch}
       />

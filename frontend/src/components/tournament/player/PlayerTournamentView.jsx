@@ -100,7 +100,6 @@ function readStoredMatches(tournamentId) {
 export function PlayerTournamentView({
   tournamentId,
   user,
-  tournamentSlug = '',
   urlSection = '',
   requestedTabId = 'overview',
   isSectionSyntaxValid = true,
@@ -712,14 +711,9 @@ export function PlayerTournamentView({
 
   const selectTab = useCallback(
     (nextTabId) => {
-      const targetUrl = buildTournamentUrl(
-        tournamentSlug || tournament || tournamentId,
-        nextTabId,
-        allTournaments
-      );
-      navigate(targetUrl);
+      navigate(buildTournamentUrl(tournamentId, nextTabId));
     },
-    [navigate, tournamentSlug, tournament, tournamentId, allTournaments]
+    [navigate, tournamentId]
   );
 
   const isWaitingForRoleTabResolution = loadingTeams && activeTab === 'my-team';
@@ -822,8 +816,7 @@ export function PlayerTournamentView({
                 value={tournament.id}
                 onChange={(nextId) => {
                   if (nextId && nextId !== tournament.id) {
-                    const nextTournament = allTournaments.find((item) => item.id === nextId);
-                    navigate(buildTournamentUrl(nextTournament || nextId, '', allTournaments));
+                    navigate(buildTournamentUrl(nextId));
                   }
                 }}
               />

@@ -374,11 +374,7 @@ export function NotificationBell({ user }) {
                               team in{' '}
                               {tournamentId ? (
                                 <Link
-                                  to={
-                                    invite.tournament?.name
-                                      ? buildTournamentUrl(invite.tournament)
-                                      : `/tournament/${tournamentId}`
-                                  }
+                                  to={buildTournamentUrl(invite.tournament || tournamentId)}
                                   onClick={() => setOpen(false)}
                                   className="font-bold text-[#213448] underline decoration-[#94B4C1] underline-offset-2 hover:text-[#547792]"
                                 >
@@ -440,11 +436,7 @@ export function NotificationBell({ user }) {
                             </button>
                             {tournamentId && (
                               <Link
-                                to={
-                                  invite.tournament?.name
-                                    ? buildTournamentUrl(invite.tournament)
-                                    : `/tournament/${tournamentId}`
-                                }
+                                to={buildTournamentUrl(invite.tournament || tournamentId)}
                                 onClick={() => setOpen(false)}
                                 className="ml-auto inline-flex items-center gap-1 text-[11px] font-semibold text-[#547792] hover:text-[#213448]"
                               >
@@ -514,11 +506,7 @@ export function NotificationBell({ user }) {
                               )}
                               {tournamentId && (
                                 <Link
-                                  to={
-                                    notif.tournament?.name
-                                      ? buildTournamentUrl(notif.tournament)
-                                      : `/tournament/${tournamentId}`
-                                  }
+                                  to={buildTournamentUrl(notif.tournament || tournamentId)}
                                   onClick={() => {
                                     if (isUnread) handleMarkRead(notif);
                                     setOpen(false);

@@ -42,14 +42,14 @@ export function App() {
               </ProtectedRoute>
             }
           >
-            <Route path="/tournaments/:slug" element={<TournamentDetail />} />
-            <Route path="/tournaments/:slug/:section" element={<TournamentDetail />} />
-            <Route path="/tournaments/:slug/*" element={<TournamentDetail />} />
-            {/* Backward-compatible legacy URL redirects (UUID or old prefix -> /tournaments/:slug) */}
-            <Route path="/tournament/:slug" element={<TournamentDetail />} />
-            <Route path="/tournament/:slug/:section" element={<TournamentDetail />} />
-            <Route path="/dashboard/tournaments/:slug" element={<TournamentDetail />} />
-            <Route path="/dashboard/tournaments/:slug/:section" element={<TournamentDetail />} />
+            <Route path="/tournaments/:tournamentId" element={<TournamentDetail />} />
+            <Route path="/tournaments/:tournamentId/:section" element={<TournamentDetail />} />
+            <Route path="/tournaments/:tournamentId/*" element={<TournamentDetail />} />
+            {/* Backward-compatible legacy URL redirects -> /tournaments/:tournamentId */}
+            <Route path="/tournament/:tournamentId" element={<TournamentDetail />} />
+            <Route path="/tournament/:tournamentId/:section" element={<TournamentDetail />} />
+            <Route path="/dashboard/tournaments/:tournamentId" element={<TournamentDetail />} />
+            <Route path="/dashboard/tournaments/:tournamentId/:section" element={<TournamentDetail />} />
           </Route>
 
           {/* Clean top-level /tournaments listing inside DashboardLayout */}
